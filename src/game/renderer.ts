@@ -43,7 +43,7 @@ export function renderGame(
   ctx.fillRect(0, 0, viewW, viewH);
 
   // Reserve clean HUD band on playing/paused/victory; center vertically on title screen
-  const reserveTop = phase === 'title' ? 0 : isTouchPortrait ? 60 : 62;
+  const reserveTop = phase === 'title' ? 0 : isTouchPortrait ? 60 : viewH <= 460 && viewW > viewH ? 48 : 62;
   const tr = computeRenderTransform(viewW, viewH, isTouchPortrait, reserveTop);
 
   ctx.save();

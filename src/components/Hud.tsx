@@ -4,6 +4,7 @@ import type { HudSnapshot } from '../game/types';
 interface HudProps {
   snap: HudSnapshot;
   isTouchDevice: boolean;
+  compactLandscape?: boolean;
   onPause: () => void;
   onRestart: () => void;
   onToggleMute: () => void;
@@ -22,6 +23,7 @@ export function formatTime(ms: number): string {
 export function Hud({
   snap,
   isTouchDevice,
+  compactLandscape = false,
   onPause,
   onRestart,
   onToggleMute,
@@ -54,7 +56,11 @@ export function Hud({
           : '100% DIFF';
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-2 sm:p-3.5">
+    <div
+      className={`pointer-events-none fixed inset-0 z-10 flex flex-col justify-between ${
+        compactLandscape ? 'px-3 py-1.5' : 'p-2 sm:p-3.5'
+      }`}
+    >
       <div className="flex w-full items-start justify-between gap-2">
         {/* Top-left compact utility controls (Pause, Restart, Mute) */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
@@ -242,7 +248,11 @@ export function Hud({
 
       {/* Subtle deadpan troll quip banner (positioned high, never blocking central action) */}
       {snap.quipText && (
-        <div className="pointer-events-none fixed left-1/2 top-16 -translate-x-1/2 sm:top-20">
+        <div
+          className={`pointer-events-none fixed left-1/2 -translate-x-1/2 ${
+            compactLandscape ? 'top-12' : 'top-16 sm:top-20'
+          }`}
+        >
           <div
             className="font-pixel whitespace-nowrap px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider sm:text-sm"
             style={{

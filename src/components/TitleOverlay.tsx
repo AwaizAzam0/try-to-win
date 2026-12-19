@@ -4,6 +4,7 @@ import type { Palette, ThemeId } from '../game/types';
 interface TitleOverlayProps {
   palette: Palette;
   theme: ThemeId;
+  compactLandscape?: boolean;
   onStart: () => void;
   onOpenLevels: () => void;
   onOpenSettings: () => void;
@@ -12,6 +13,7 @@ interface TitleOverlayProps {
 export function TitleOverlay({
   palette,
   theme,
+  compactLandscape = false,
   onStart,
   onOpenLevels,
   onOpenSettings,
@@ -24,14 +26,20 @@ export function TitleOverlay({
   const shadowCol = isDark ? '#000000' : palette.tileDark;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between px-4 py-6 sm:py-8">
+    <div
+      className={`pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between px-4 ${
+        compactLandscape ? 'py-2.5' : 'py-6 sm:py-8'
+      }`}
+    >
       {/* Top-right Settings gear button */}
       <div className="pointer-events-auto flex w-full justify-end">
         <button
           type="button"
           aria-label="Open settings"
           onClick={onOpenSettings}
-          className="flex h-10 w-10 cursor-pointer items-center justify-center transition-transform hover:-translate-y-0.5 active:translate-y-0.5"
+          className={`flex cursor-pointer items-center justify-center transition-transform hover:-translate-y-0.5 active:translate-y-0.5 ${
+            compactLandscape ? 'h-9 w-9' : 'h-10 w-10'
+          }`}
           style={{
             backgroundColor: cardBg,
             color: ink,
@@ -44,9 +52,11 @@ export function TitleOverlay({
       </div>
 
       {/* Center calm negative-space lockup — keeps hero & saws visible underneath */}
-      <div className="flex flex-1 flex-col items-center justify-center pb-6 sm:pb-8">
+      <div className={`flex flex-1 flex-col items-center justify-center ${compactLandscape ? 'pb-1' : 'pb-6 sm:pb-8'}`}>
         <div
-          className="flex flex-col items-center px-6 py-5 sm:px-10 sm:py-7"
+          className={`flex flex-col items-center ${
+            compactLandscape ? 'px-6 py-3' : 'px-6 py-5 sm:px-10 sm:py-7'
+          }`}
           style={{
             backgroundColor: cardBg,
             border: `4px solid ${borderCol}`,
@@ -56,7 +66,7 @@ export function TitleOverlay({
           {/* Bespoke inline SVG title emblem matching the game's retro pixel aesthetic */}
           <svg
             viewBox="0 0 468 96"
-            className="h-auto w-[264px] sm:w-[390px] md:w-[448px]"
+            className={`h-auto ${compactLandscape ? 'w-[250px]' : 'w-[264px] sm:w-[390px] md:w-[448px]'}`}
             role="img"
             aria-label="try to win"
           >
@@ -109,16 +119,27 @@ export function TitleOverlay({
             <rect x="68" y="72" width="332" height="5" fill={isDark ? '#F2C94C' : palette.tile} />
           </svg>
 
-          <p className="font-pixel mt-2 text-[11px] font-bold uppercase tracking-widest opacity-80" style={{ color: ink }}>
+          <p
+            className={`font-pixel font-bold uppercase tracking-widest opacity-80 ${
+              compactLandscape ? 'mt-1 text-[10px]' : 'mt-2 text-[11px]'
+            }`}
+            style={{ color: ink }}
+          >
             100 Levels · 3 Stages · 300 Stars
           </p>
 
-          <div className="pointer-events-auto mt-5 flex flex-wrap items-center justify-center gap-3">
+          <div
+            className={`pointer-events-auto flex flex-wrap items-center justify-center gap-3 ${
+              compactLandscape ? 'mt-3' : 'mt-5'
+            }`}
+          >
             <button
               type="button"
               data-start="true"
               onClick={onStart}
-              className="font-pixel cursor-pointer whitespace-nowrap px-8 py-3 text-base font-bold uppercase tracking-wider text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 sm:text-lg"
+              className={`font-pixel cursor-pointer whitespace-nowrap font-bold uppercase tracking-wider text-white transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                compactLandscape ? 'px-7 py-2 text-sm' : 'px-8 py-3 text-base sm:text-lg'
+              }`}
               style={{
                 backgroundColor: isDark ? '#F2C94C' : palette.tile,
                 color: isDark ? '#121418' : '#FFFFFF',
@@ -133,7 +154,9 @@ export function TitleOverlay({
             <button
               type="button"
               onClick={onOpenLevels}
-              className="font-pixel cursor-pointer whitespace-nowrap px-6 py-3 text-sm font-bold uppercase tracking-wider transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 sm:text-base"
+              className={`font-pixel cursor-pointer whitespace-nowrap font-bold uppercase tracking-wider transition-transform duration-150 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
+                compactLandscape ? 'px-5 py-2 text-xs' : 'px-6 py-3 text-sm sm:text-base'
+              }`}
               style={{
                 backgroundColor: secondaryBg,
                 color: ink,
@@ -150,7 +173,9 @@ export function TitleOverlay({
 
       {/* Quiet single-line flat control hint in bottom safe margin */}
       <p
-        className="whitespace-nowrap px-3 py-1 text-center text-xs font-medium tracking-wide sm:text-sm"
+        className={`whitespace-nowrap px-3 py-1 text-center font-medium tracking-wide ${
+          compactLandscape ? 'text-[11px]' : 'text-xs sm:text-sm'
+        }`}
         style={{
           color: ink,
           backgroundColor: cardBg,

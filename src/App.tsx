@@ -42,11 +42,35 @@ function buildGameUrl(): string {
   return `${base}${window.location.search}`;
 }
 
-function detectTouchViewport(): boolean {
-  if (typeof window === 'undefined') return false;
+interface ViewportState {
+  w: number;
+  h: number;
+  isTouchDevice: boolean;
+  isMobile: boolean;
+}
+
+function readViewportState(): ViewportState {
+  if (typeof window === 'undefined') {
+    return { w: 1280, h: 720, isTouchDevice: false, isMobile: false };
+  }
+  const w = Math.max(240, Math.round(window.innerWidth));
+  const h = Math.max(240, Math.round(window.innerHeight));
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  return coarse || hasTouch || window.innerWidth < 900;
+  const minDim = Math.min(w, h);
+  const isTouchDevice = coarse || hasTouch || w < 900;
+  const isMobile = (coarse || hasTouch) && minDim < 900;
+  return { w, h, isTouchDevice, isMobile };
+}
+
+function tryLockMobileLandscape(isMobile: boolean): void {
+  if (!isMobile || typeof screen === 'undefined') return;
+  try {
+    const orient = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined;
+    orient?.lock?.('landscape')?.catch(() => {});
+  } catch {
+    // Ignore when browser forbids programmatic orientation lock; CSS landscape handles it cleanly.
+  }
 }
 
 const INITIAL_SNAPSHOT: HudSnapshot = {
@@ -90,7 +114,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const [snap, setSnap] = useState<HudSnapshot>(INITIAL_SNAPSHOT);
-  const [isTouchViewport, setIsTouchViewport] = useState<boolean>(detectTouchViewport);
+  const [viewport, setViewport] = useState<ViewportState>(readViewportState);
   const [pageView, setPageView] = useState<'game' | 'overview'>(() =>
     isOverviewLocation() ? 'overview' : 'game'
   );
@@ -98,17 +122,53 @@ export default function App() {
   const { isOnline } = usePWAInstall();
 
   useEffect(() => {
-    const onResize = () => setIsTouchViewport(detectTouchViewport());
+    const onResize = () => {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+        // Avoid flipping portrait/landscape mid-typing when a soft keyboard resizes innerHeight.
+        return;
+      }
+      setViewport(readViewportState());
+    };
+    const onOrientationChange = () => {
+      setViewport(readViewportState());
+    };
     const onPopState = () => {
       setPageView(isOverviewLocation() ? 'overview' : 'game');
     };
+    const isEditableTarget = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+    };
+    const preventNativeMenu = (e: Event) => {
+      if (isEditableTarget(e.target)) return;
+      e.preventDefault();
+    };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
     window.addEventListener('popstate', onPopState);
+    document.addEventListener('contextmenu', preventNativeMenu, { capture: true });
+    document.addEventListener('dragstart', preventNativeMenu, { capture: true });
+    document.addEventListener('selectstart', preventNativeMenu, { capture: true });
     return () => {
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       window.removeEventListener('popstate', onPopState);
+      document.removeEventListener('contextmenu', preventNativeMenu, { capture: true });
+      document.removeEventListener('dragstart', preventNativeMenu, { capture: true });
+      document.removeEventListener('selectstart', preventNativeMenu, { capture: true });
     };
   }, []);
+
+  const autoRotated = viewport.isMobile && viewport.h > viewport.w;
+  const stageW = autoRotated ? viewport.h : viewport.w;
+  const stageH = autoRotated ? viewport.w : viewport.h;
+  const isCompactLandscape = stageW > stageH && stageH <= 460;
+
+  useEffect(() => {
+    engineRef.current?.resize();
+  }, [autoRotated, stageW, stageH]);
 
   useEffect(() => {
     engineRef.current?.setExternalModalOpen(pageView === 'overview' || giveNowOpen);
@@ -165,62 +225,96 @@ export default function App() {
     snap.phase === 'playing' &&
     !snap.levelsOpen &&
     !snap.settingsOpen &&
-    (snap.showTouchControls === null ? isTouchViewport : snap.showTouchControls);
+    (snap.showTouchControls === null ? viewport.isTouchDevice : snap.showTouchControls);
+
+  const stageStyle: React.CSSProperties = autoRotated
+    ? {
+        position: 'fixed',
+        top: '50%',
+        left: '50%',
+        width: `${stageW}px`,
+        height: `${stageH}px`,
+        transform: 'translate(-50%, -50%) rotate(90deg)',
+        transformOrigin: 'center center',
+        backgroundColor: snap.palette.bg,
+      }
+    : {
+        backgroundColor: snap.palette.bg,
+      };
 
   return (
-    <main className="relative h-full w-full overflow-hidden" style={{ backgroundColor: snap.palette.bg }}>
-      <canvas
-        ref={canvasRef}
-        tabIndex={0}
-        data-testid="game-canvas"
-        aria-label="try to win platformer game canvas"
-        className="pixel-canvas block h-full w-full outline-none"
-      />
-
-      {!isOnline && (
-        <div
-          className="font-pixel pointer-events-none fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase"
-          style={{
-            backgroundColor: '#181C24',
-            color: '#F2C94C',
-            border: '2px solid #F2C94C',
-          }}
-        >
-          <WifiOff className="h-3 w-3" />
-          Offline Mode
-        </div>
-      )}
-
-      {pageView === 'game' && snap.phase === 'title' && !snap.levelsOpen && !snap.settingsOpen && (
-        <TitleOverlay
-          palette={snap.palette}
-          theme={snap.theme}
-          onStart={() => engineRef.current?.start(snap.levelIndex)}
-          onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
-          onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
+    <main
+      className="relative h-full w-full select-none overflow-hidden"
+      style={{ backgroundColor: snap.palette.bg }}
+      onPointerDown={() => tryLockMobileLandscape(viewport.isMobile)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <div
+        data-landscape-auto={autoRotated ? 'rotated' : viewport.isMobile ? 'native' : 'desktop'}
+        className={autoRotated ? 'select-none overflow-hidden' : 'relative h-full w-full select-none overflow-hidden'}
+        style={stageStyle}
+      >
+        <canvas
+          ref={canvasRef}
+          tabIndex={0}
+          draggable={false}
+          data-testid="game-canvas"
+          aria-label="try to win platformer game canvas"
+          onContextMenu={(e) => e.preventDefault()}
+          className="pixel-canvas block h-full w-full touch-none select-none outline-none"
         />
-      )}
 
-      {(snap.phase === 'playing' || snap.phase === 'paused') && (
-        <Hud
-          snap={snap}
-          isTouchDevice={isTouchViewport}
-          onPause={() => engineRef.current?.pause()}
-          onRestart={() => engineRef.current?.restartLevel()}
-          onToggleMute={() => engineRef.current?.toggleMute()}
-          onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
-          onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
-          onToggleTouch={() => engineRef.current?.toggleTouchControls()}
-        />
-      )}
+        {!isOnline && (
+          <div
+            className="font-pixel pointer-events-none fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase"
+            style={{
+              backgroundColor: '#181C24',
+              color: '#F2C94C',
+              border: '2px solid #F2C94C',
+            }}
+          >
+            <WifiOff className="h-3 w-3" />
+            Offline Mode
+          </div>
+        )}
 
-      {showTouch && (
-        <TouchControls
-          palette={snap.palette}
-          onMoveChange={(left, right) => engineRef.current?.setTouchMove(left, right)}
-          onJumpChange={(pressed) => engineRef.current?.setTouchJump(pressed)}
-        />
-      )}
+        {pageView === 'game' && snap.phase === 'title' && !snap.levelsOpen && !snap.settingsOpen && (
+          <TitleOverlay
+            palette={snap.palette}
+            theme={snap.theme}
+            compactLandscape={isCompactLandscape}
+            onStart={() => {
+              tryLockMobileLandscape(viewport.isMobile);
+              engineRef.current?.start(snap.levelIndex);
+            }}
+            onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
+            onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
+          />
+        )}
+
+        {(snap.phase === 'playing' || snap.phase === 'paused') && (
+          <Hud
+            snap={snap}
+            isTouchDevice={viewport.isTouchDevice}
+            compactLandscape={isCompactLandscape}
+            onPause={() => engineRef.current?.pause()}
+            onRestart={() => engineRef.current?.restartLevel()}
+            onToggleMute={() => engineRef.current?.toggleMute()}
+            onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
+            onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
+            onToggleTouch={() => engineRef.current?.toggleTouchControls()}
+          />
+        )}
+
+        {showTouch && (
+          <TouchControls
+            palette={snap.palette}
+            rotated={autoRotated}
+            compact={isCompactLandscape}
+            onMoveChange={(left, right) => engineRef.current?.setTouchMove(left, right)}
+            onJumpChange={(pressed) => engineRef.current?.setTouchJump(pressed)}
+          />
+        )}
 
       {snap.phase === 'paused' && !snap.levelsOpen && !snap.settingsOpen && (
         <PauseModal
@@ -283,6 +377,7 @@ export default function App() {
           onClose={() => setGiveNowOpen(false)}
         />
       )}
+      </div>
     </main>
   );
 }

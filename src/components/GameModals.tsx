@@ -38,14 +38,14 @@ export function PauseModal({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center px-4"
+      className="fixed inset-0 z-30 flex items-center justify-center px-4 py-3"
       style={{ backgroundColor: 'rgba(12, 10, 10, 0.56)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Game paused"
     >
       <div
-        className="flex w-full max-w-sm flex-col items-center p-6 sm:p-8"
+        className="flex max-h-full w-full max-w-sm flex-col items-center overflow-y-auto p-5 sm:p-8"
         style={{
           backgroundColor: cardBg,
           border: `4px solid ${borderCol}`,

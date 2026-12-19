@@ -128,11 +128,16 @@ export class GameEngine {
     return this.viewW < 900 && this.viewH > this.viewW * 0.9;
   }
 
+  resize(): void {
+    this.syncResize();
+  }
+
   private syncResize = (): void => {
     const parent = this.canvas.parentElement;
-    const rect = parent ? parent.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
-    const w = Math.max(240, Math.round(rect.width));
-    const h = Math.max(240, Math.round(rect.height));
+    const rawW = parent ? parent.clientWidth || parent.getBoundingClientRect().width : window.innerWidth;
+    const rawH = parent ? parent.clientHeight || parent.getBoundingClientRect().height : window.innerHeight;
+    const w = Math.max(240, Math.round(rawW));
+    const h = Math.max(240, Math.round(rawH));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const backingW = Math.round(w * dpr);
     const backingH = Math.round(h * dpr);

@@ -3,6 +3,8 @@ import type { Palette } from '../game/types';
 
 interface TouchControlsProps {
   palette: Palette;
+  rotated?: boolean;
+  compact?: boolean;
   onMoveChange: (left: boolean, right: boolean) => void;
   onJumpChange: (pressed: boolean) => void;
 }
@@ -12,7 +14,13 @@ interface TouchControlsProps {
  * - Bottom-left rectangular Left & Right buttons supporting smooth thumb-sliding between them.
  * - Bottom-right pentagon/house-shaped Jump button.
  */
-export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchControlsProps) {
+export function TouchControls({
+  palette,
+  rotated = false,
+  compact = false,
+  onMoveChange,
+  onJumpChange,
+}: TouchControlsProps) {
   const [leftActive, setLeftActive] = useState(false);
   const [rightActive, setRightActive] = useState(false);
   const [jumpActive, setJumpActive] = useState(false);
@@ -39,13 +47,13 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
     };
   }, []);
 
-  const updateMoveFromClientX = (clientX: number) => {
+  const updateMoveFromPointer = (clientX: number, clientY: number) => {
     const el = movePadRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const mid = rect.left + rect.width / 2;
-    const isLeft = clientX < mid;
-    const isRight = clientX >= mid;
+    // When parent stage is rotated 90deg clockwise, visual Left -> Right runs along screen Y
+    const isLeft = rotated ? clientY < rect.top + rect.height / 2 : clientX < rect.left + rect.width / 2;
+    const isRight = !isLeft;
     if (activeMoveRef.current.left === isLeft && activeMoveRef.current.right === isRight) {
       return;
     }
@@ -63,13 +71,13 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
     } catch {
       // Ignore pointer capture errors on unsupported synthetic events
     }
-    updateMoveFromClientX(e.clientX);
+    updateMoveFromPointer(e.clientX, e.clientY);
   };
 
   const handleMovePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (movePointerId.current !== e.pointerId) return;
     e.preventDefault();
-    updateMoveFromClientX(e.clientX);
+    updateMoveFromPointer(e.clientX, e.clientY);
   };
 
   const handleMovePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -113,8 +121,13 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 pb-4 sm:px-6 sm:pb-6"
-      style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-20 flex select-none items-end justify-between ${
+        compact ? 'px-4 pb-3' : 'px-4 pb-4 sm:px-6 sm:pb-6'
+      }`}
+      style={{
+        paddingBottom: rotated || compact ? '12px' : 'max(16px, env(safe-area-inset-bottom))',
+      }}
     >
       {/* Left + Right thumb-slideable direction pad */}
       <div
@@ -124,6 +137,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
         onPointerUp={handleMovePointerUp}
         onPointerCancel={handleMovePointerUp}
         onLostPointerCapture={handleMovePointerUp}
+        onContextMenu={(e) => e.preventDefault()}
         className="touch-btn pointer-events-auto flex items-center gap-3"
         aria-label="Move controls"
       >
@@ -132,6 +146,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
           tabIndex={-1}
           aria-label="Move left"
           onClick={(e) => e.preventDefault()}
+          onContextMenu={(e) => e.preventDefault()}
           className="touch-btn flex h-14 w-16 items-center justify-center transition-transform duration-75 sm:h-16 sm:w-20"
           style={{
             backgroundColor: leftActive ? fillActive : 'rgba(255, 255, 255, 0.25)',
@@ -140,7 +155,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
             transform: leftActive ? 'scale(0.95)' : 'scale(1)',
           }}
         >
-          <svg viewBox="0 0 24 24" className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true">
+          <svg viewBox="0 0 24 24" className="pointer-events-none h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true">
             <path
               d="M15 5L7 12L15 19"
               fill="none"
@@ -157,6 +172,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
           tabIndex={-1}
           aria-label="Move right"
           onClick={(e) => e.preventDefault()}
+          onContextMenu={(e) => e.preventDefault()}
           className="touch-btn flex h-14 w-16 items-center justify-center transition-transform duration-75 sm:h-16 sm:w-20"
           style={{
             backgroundColor: rightActive ? fillActive : 'rgba(255, 255, 255, 0.25)',
@@ -165,7 +181,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
             transform: rightActive ? 'scale(0.95)' : 'scale(1)',
           }}
         >
-          <svg viewBox="0 0 24 24" className="h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true">
+          <svg viewBox="0 0 24 24" className="pointer-events-none h-7 w-7 sm:h-8 sm:w-8" aria-hidden="true">
             <path
               d="M9 5L17 12L9 19"
               fill="none"
@@ -188,12 +204,13 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
         onPointerCancel={handleJumpPointerUp}
         onLostPointerCapture={handleJumpPointerUp}
         onClick={(e) => e.preventDefault()}
+        onContextMenu={(e) => e.preventDefault()}
         className="touch-btn pointer-events-auto flex h-16 w-20 items-center justify-center transition-transform duration-75 sm:h-20 sm:w-24"
         style={{
           transform: jumpActive ? 'scale(0.94)' : 'scale(1)',
         }}
       >
-        <svg viewBox="0 0 88 72" className="h-full w-full" aria-hidden="true">
+        <svg viewBox="0 0 88 72" className="pointer-events-none h-full w-full" aria-hidden="true">
           <polygon
             points="6,66 6,28 44,6 82,28 82,66"
             fill={jumpActive ? fillActive : 'rgba(255, 255, 255, 0.25)'}

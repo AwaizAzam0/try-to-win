@@ -1,4 +1,5 @@
 import type { GhostSample } from './ghost';
+import { getFloatingTextStyle, type FloatingText } from './trollText';
 import { WORLD_H, WORLD_W, type DoorState, type GamePhase, type LevelRuntime, type Palette, type Particle, type PlayerState, type SawState, type SpikeState, type TileState } from './types';
 
 export interface RenderTransform {
@@ -29,7 +30,8 @@ export function renderGame(
   timeSec: number,
   isTouchPortrait: boolean,
   paletteOverride?: Palette,
-  ghost?: GhostSample | null
+  ghost?: GhostSample | null,
+  floatingTexts?: FloatingText[]
 ): void {
   const pal = paletteOverride ?? rt.def.palette;
 
@@ -129,6 +131,11 @@ export function renderGame(
     ctx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
   }
   ctx.globalAlpha = 1;
+
+  // 10b. Floating troll commentary callouts on saw/spike/pit deaths
+  if (floatingTexts && floatingTexts.length > 0 && phase !== 'title') {
+    drawFloatingTexts(ctx, floatingTexts, pal);
+  }
 
   // 11. Subtle hit flash overlay on death (very brief, crisp)
   if (rt.flashTimer > 0) {
@@ -621,5 +628,68 @@ function drawMessagePlacard(
   ctx.font = '600 15px "DM Sans", system-ui, sans-serif';
   ctx.fillText(body, WORLD_W / 2, y + 66);
   ctx.restore();
+}
+
+function drawFloatingTexts(ctx: CanvasRenderingContext2D, list: FloatingText[], pal: Palette): void {
+  const isDarkBg = pal.bg.toLowerCase() === '#0e1015' || pal.bg.toLowerCase() === '#121418';
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    const { alpha, scale } = getFloatingTextStyle(item);
+    if (alpha <= 0.02) continue;
+
+    ctx.save();
+    ctx.translate(Math.round(item.x), Math.round(item.y));
+    ctx.rotate(item.tilt);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alpha;
+
+    ctx.font = '700 13px "Silkscreen", "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const textW = ctx.measureText(item.text).width;
+    const padX = 10;
+    const boxW = Math.round(textW + padX * 2);
+    const boxH = 26;
+
+    const accentBg =
+      item.cause === 'saw'
+        ? '#B91C1C'
+        : item.cause === 'spike'
+          ? isDarkBg
+            ? '#F2C94C'
+            : pal.tileDark
+          : pal.tile;
+    const textCol = item.cause === 'spike' && isDarkBg ? '#121418' : '#FFFFFF';
+
+    // Crisp retro hard drop shadow
+    ctx.fillStyle = isDarkBg ? '#000000' : pal.tileDark;
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.fillRect(-boxW / 2 + 3, -boxH / 2 + 3, boxW, boxH);
+
+    // Solid callout backing + border
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = accentBg;
+    ctx.fillRect(-boxW / 2, -boxH / 2, boxW, boxH);
+    ctx.strokeStyle = isDarkBg ? '#FFFFFF' : pal.tileDark;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-boxW / 2, -boxH / 2, boxW, boxH);
+
+    // Little speech pointer triangle at the bottom center
+    ctx.fillStyle = accentBg;
+    ctx.beginPath();
+    ctx.moveTo(-5, boxH / 2 - 1);
+    ctx.lineTo(5, boxH / 2 - 1);
+    ctx.lineTo(0, boxH / 2 + 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bold pixel commentary text
+    ctx.fillStyle = textCol;
+    ctx.fillText(item.text, 0, 1);
+
+    ctx.restore();
+  }
 }
 

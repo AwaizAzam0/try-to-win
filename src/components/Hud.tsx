@@ -66,7 +66,7 @@ export function Hud({
               e.currentTarget.blur();
               onPause();
             }}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
             style={btnStyle}
           >
             <Pause className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} />
@@ -80,7 +80,7 @@ export function Hud({
               e.currentTarget.blur();
               onRestart();
             }}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
             style={btnStyle}
           >
             <RotateCcw className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} />
@@ -94,7 +94,7 @@ export function Hud({
               e.currentTarget.blur();
               onToggleMute();
             }}
-            className="hidden h-9 w-9 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:flex sm:h-10 sm:w-10"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
             style={btnStyle}
           >
             {snap.muted ? (
@@ -144,7 +144,7 @@ export function Hud({
           </div>
 
           <div
-            className="font-pixel flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 whitespace-nowrap px-1 text-[10px] font-bold tabular-nums sm:gap-x-2 sm:text-xs"
+            className="font-pixel flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 whitespace-nowrap px-1 text-[10px] font-bold leading-snug tabular-nums sm:gap-x-2 sm:text-xs"
             style={{ color: isDark ? '#F3F4F6' : pal.uiText }}
           >
             <span>
@@ -175,7 +175,7 @@ export function Hud({
               <>
                 <span aria-hidden="true" className="hidden sm:inline">·</span>
                 <span
-                  className="inline-flex items-center gap-0.5"
+                  className="hidden items-center gap-0.5 sm:inline-flex"
                   aria-label={
                     snap.ghostCompleted
                       ? `Ghost personal best ${(snap.ghostDurationMs / 1000).toFixed(1)} seconds`
@@ -219,7 +219,7 @@ export function Hud({
               e.currentTarget.blur();
               onOpenLevels();
             }}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
             style={btnStyle}
           >
             <Grid2X2 className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} />
@@ -232,7 +232,7 @@ export function Hud({
               e.currentTarget.blur();
               onOpenSettings();
             }}
-            className="flex h-9 w-9 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5 sm:h-10 sm:w-10"
             style={btnStyle}
           >
             <Settings className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} />

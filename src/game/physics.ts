@@ -3,6 +3,7 @@ import {
   PLAYER_W,
   WORLD_H,
   WORLD_W,
+  type DeathCause,
   type DoorState,
   type InputState,
   type LevelDef,
@@ -331,7 +332,7 @@ function applyTriggerAction(rt: LevelRuntime, action: TriggerAction): void {
   }
 }
 
-export function killPlayer(rt: LevelRuntime): void {
+export function killPlayer(rt: LevelRuntime, cause: DeathCause = 'unknown'): void {
   if (rt.player.dead || rt.player.cleared) return;
   rt.player.dead = true;
   rt.player.deathTimer = DEATH_RESPAWN_DELAY;
@@ -339,13 +340,7 @@ export function killPlayer(rt: LevelRuntime): void {
   rt.flashTimer = 0.08;
   const cx = rt.player.x + rt.player.w / 2;
   const cy = rt.player.y + rt.player.h / 2;
-  rt.pendingEvents.push({ type: 'death', x: cx, y: cy });
-
-  if (rt.def.quips && rt.def.quips.length > 0 && !rt.quipText) {
-    const idx = (rt.attemptsThisLevel) % rt.def.quips.length;
-    rt.quipText = rt.def.quips[idx];
-    rt.quipTimer = 1.65;
-  }
+  rt.pendingEvents.push({ type: 'death', x: cx, y: cy, cause });
 }
 
 /** Move a scalar smoothly toward target at maxSpeed * dt. */
@@ -563,7 +558,7 @@ export function stepSimulation(
 
   // Check out-of-bounds death (fell into pit or flew off ceiling)
   if (p.y > WORLD_H + 55 || p.y + p.h < -75) {
-    killPlayer(rt);
+    killPlayer(rt, 'pit');
     return { shouldRespawn: false, shouldAdvanceLevel: false };
   }
 
@@ -579,7 +574,7 @@ export function stepSimulation(
     for (const s of rt.saws) {
       if (!s.active) continue;
       if (circleIntersectsRect(s.x, s.y, Math.max(4, s.r - 3.5), hurtBox)) {
-        killPlayer(rt);
+        killPlayer(rt, 'saw');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
       }
     }
@@ -587,7 +582,7 @@ export function stepSimulation(
     for (const sp of rt.spikes) {
       const hit = getSpikeHitbox(sp);
       if (hit && rectsOverlap(hurtBox, hit)) {
-        killPlayer(rt);
+        killPlayer(rt, 'spike');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
       }
     }

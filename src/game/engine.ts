@@ -15,6 +15,7 @@ import { renderGame } from './renderer';
 import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
 import { countTotalStars, loadSave, persistSave } from './storage';
 import { applyTheme } from './themes';
+import { pickTrollQuip, spawnFloatingText, updateFloatingTexts, type FloatingText } from './trollText';
 import type { GamePhase, HudSnapshot, InputState, LevelRuntime, Particle, SaveData, ThemeId } from './types';
 
 export type SnapshotListener = (snap: HudSnapshot) => void;
@@ -37,6 +38,8 @@ export class GameEngine {
   private ghostRecorder = new GhostRecorder();
   private activeGhost: GhostRecording | null = null;
   private attemptFinalized = false;
+  private floatingTexts: FloatingText[] = [];
+  private deathQuipCounter = 0;
 
   private levelDeaths = 0;
   private runTimeMs = 0;
@@ -301,6 +304,7 @@ export class GameEngine {
     this.settingsOpen = false;
     this.clearHeldInputs();
     this.clearParticles();
+    this.floatingTexts.length = 0;
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[0], 0), 0);
     this.levelIndex = 0;
     this.stageIndex = 0;
@@ -539,20 +543,24 @@ export class GameEngine {
         case 'gravity':
           this.sfx.playGravity();
           break;
-        case 'death':
+        case 'death': {
           this.finalizeGhost(false);
-          this.sfx.playDeath();
+          this.sfx.playDeath(ev.cause);
           this.hitstopTimer = 0.045;
           this.levelDeaths += 1;
           this.runDeaths += 1;
           this.save.totalDeaths += 1;
           persistSave(this.save);
+          const quip = pickTrollQuip(ev.cause, this.deathQuipCounter++, this.runtime.def.quips);
+          spawnFloatingText(this.floatingTexts, quip, ev.x, ev.y, ev.cause, 1.75);
+          this.canvas.dataset.lastTrollText = quip;
+          this.canvas.dataset.lastDeathCause = ev.cause;
           spawnBurst(
             this.particles,
             ev.x,
             ev.y,
             22,
-            pal.player,
+            ev.cause === 'saw' ? pal.saw : pal.player,
             60,
             260,
             3,
@@ -562,6 +570,7 @@ export class GameEngine {
           );
           this.emitSnapshot(true);
           break;
+        }
         case 'clear':
           this.finalizeGhost(true);
           this.sfx.playClear();
@@ -591,6 +600,7 @@ export class GameEngine {
     const prevStars = this.save.levelStars[idx] ?? 0;
     if (earnedStarsNow > prevStars) {
       this.save.levelStars[idx] = earnedStarsNow;
+      this.sfx.playStar(earnedStarsNow);
     }
 
     // Stages 1 & 2 advance INSIDE the same level (earning Star 1, then Star 2!)
@@ -686,6 +696,7 @@ export class GameEngine {
         }
       }
       updateParticles(this.particles, dt);
+      updateFloatingTexts(this.floatingTexts, dt);
 
       // Push HUD timer snapshot at most ~4Hz so React stays ultra-light
       if (ts - this.lastHudPushTs > 250) {
@@ -693,6 +704,7 @@ export class GameEngine {
       }
     } else {
       updateParticles(this.particles, dt * 0.4);
+      updateFloatingTexts(this.floatingTexts, dt * 0.35);
     }
 
     const ghostSample =
@@ -710,7 +722,8 @@ export class GameEngine {
       this.totalTimeSec,
       this.isPortraitLayout(),
       this.currentPalette(),
-      ghostSample
+      ghostSample,
+      this.floatingTexts
     );
 
     this.rafId = requestAnimationFrame(this.loop);

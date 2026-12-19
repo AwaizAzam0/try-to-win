@@ -283,11 +283,13 @@ export interface LevelRuntime {
   pendingEvents: SimEvent[];
 }
 
+export type DeathCause = 'saw' | 'spike' | 'pit' | 'unknown';
+
 export type SimEvent =
   | { type: 'jump' }
   | { type: 'land' }
   | { type: 'step' }
-  | { type: 'death'; x: number; y: number }
+  | { type: 'death'; x: number; y: number; cause: DeathCause }
   | { type: 'trap' }
   | { type: 'doorMove' }
   | { type: 'button' }

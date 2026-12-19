@@ -306,6 +306,7 @@ export interface SaveData {
   muted: boolean;
   showTouchControls: boolean | null; // null = auto
   theme: ThemeId;
+  ghostEnabled: boolean;
 }
 
 export interface HudSnapshot {
@@ -330,6 +331,11 @@ export interface HudSnapshot {
   maxStars: number;
   muted: boolean;
   theme: ThemeId;
+  ghostEnabled: boolean;
+  hasGhost: boolean;
+  ghostCompleted: boolean;
+  ghostDurationMs: number | null;
+  ghostCount: number;
   palette: Palette;
   quipText: string;
   showTouchControls: boolean | null;

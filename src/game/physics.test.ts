@@ -92,6 +92,7 @@ test('cookie save packs and restores 100 levels of 3-star progress under 4KB', (
     muted: true,
     showTouchControls: false,
     theme: 'black',
+    ghostEnabled: true,
   };
   const encoded = encodeCookieSave(sample);
   assert.ok(encoded.length < 1024, `Expected compact cookie save < 1KB, got ${encoded.length}`);

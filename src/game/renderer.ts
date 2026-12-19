@@ -1,3 +1,4 @@
+import type { GhostSample } from './ghost';
 import { WORLD_H, WORLD_W, type DoorState, type GamePhase, type LevelRuntime, type Palette, type Particle, type PlayerState, type SawState, type SpikeState, type TileState } from './types';
 
 export interface RenderTransform {
@@ -27,7 +28,8 @@ export function renderGame(
   phase: GamePhase,
   timeSec: number,
   isTouchPortrait: boolean,
-  paletteOverride?: Palette
+  paletteOverride?: Palette,
+  ghost?: GhostSample | null
 ): void {
   const pal = paletteOverride ?? rt.def.palette;
 
@@ -104,6 +106,11 @@ export function renderGame(
   if (phase === 'playing' && rt.elapsed < 2.2 && !rt.player.dead && rt.def.spawnArrow) {
     const alpha = Math.max(0, 1 - rt.elapsed / 2.2) * 0.45;
     drawSpawnArrow(ctx, rt.def.spawn.x, rt.def.spawn.y, rt.def.spawnArrow, pal.tileDark, alpha, timeSec);
+  }
+
+  // 8b. Semi-transparent ghost run replay (rendered behind live player so player stays crisp)
+  if (ghost && phase !== 'title') {
+    drawGhost(ctx, ghost, pal);
   }
 
   // 9. Draw player character
@@ -426,6 +433,92 @@ function drawPlayer(
 
   // Head
   ctx.fillRect(-4 + lean, -26, 8, 7);
+
+  ctx.restore();
+}
+
+function drawGhost(ctx: CanvasRenderingContext2D, g: GhostSample, pal: Palette): void {
+  const baseAlpha = Math.max(0, Math.min(1, g.alpha));
+  if (baseAlpha <= 0.02) return;
+
+  // Use a crisp ghostly tone that contrasts with the active theme background
+  const ghostColor = g.completed ? pal.uiAccent : pal.player;
+
+  ctx.save();
+
+  // Subtle fading breadcrumb trail showing the recorded trajectory
+  for (let i = 0; i < g.trail.length; i++) {
+    const pt = g.trail[i];
+    const falloff = 1 - i / (g.trail.length + 1);
+    ctx.globalAlpha = baseAlpha * 0.2 * falloff;
+    ctx.fillStyle = ghostColor;
+    const sz = i < 2 ? 4 : 3;
+    ctx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
+  }
+
+  // Ghost figure matching exact pixel stick-figure proportions at semi-transparent alpha
+  const cx = g.x + 8;
+  const footY = g.gravityDir === 1 ? g.y + 26 : g.y;
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(footY));
+  ctx.scale(g.facing, g.gravityDir);
+  ctx.globalAlpha = baseAlpha * 0.38;
+  ctx.fillStyle = ghostColor;
+
+  const stride = g.moving ? Math.sin(g.walkDist * 0.24) : 0;
+  const air = !g.grounded;
+
+  if (air) {
+    ctx.fillRect(-5, -9, 4, 7);
+    ctx.fillRect(2, -7, 4, 6);
+  } else if (g.moving) {
+    const lOff = Math.round(stride * 3.5);
+    const rOff = -lOff;
+    ctx.fillRect(-4 + lOff, -9, 4, 9);
+    ctx.fillRect(1 + rOff, -9, 4, 9);
+  } else {
+    ctx.fillRect(-4, -9, 3, 9);
+    ctx.fillRect(1, -9, 3, 9);
+  }
+
+  const lean = g.moving ? 1 : 0;
+  ctx.fillRect(-5 + lean, -19, 10, 11);
+
+  if (air) {
+    ctx.fillRect(-8, -20, 3, 6);
+    ctx.fillRect(5, -20, 3, 6);
+  } else if (g.moving) {
+    const armSwing = Math.round(stride * 2.5);
+    ctx.fillRect(-7 - armSwing, -18, 2, 7);
+    ctx.fillRect(5 + armSwing, -18, 2, 7);
+  } else {
+    ctx.fillRect(-7, -18, 2, 7);
+    ctx.fillRect(5, -18, 2, 7);
+  }
+
+  ctx.fillRect(-4 + lean, -26, 8, 7);
+
+  // Subtle dashed outline ring on head for instant ghost distinction
+  ctx.globalAlpha = baseAlpha * 0.62;
+  ctx.strokeStyle = pal.bg;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-4 + lean - 0.5, -26 - 0.5, 9, 8);
+  ctx.restore();
+
+  // Tiny PB / BEST label above ghost head (crisp single-pass fill with theme-aware contrast)
+  const label = g.completed ? 'PB' : 'BEST';
+  const labelY = g.gravityDir === 1 ? g.y - 7 : g.y + 37;
+  const isDarkBg = pal.bg.toLowerCase() === '#0e1015' || pal.bg.toLowerCase() === '#121418';
+  const labelColor = g.completed
+    ? isDarkBg
+      ? '#F2C94C'
+      : '#B45309'
+    : pal.uiText;
+  ctx.globalAlpha = baseAlpha * 0.78;
+  ctx.font = '700 8px "Silkscreen", "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = labelColor;
+  ctx.fillText(label, Math.round(cx), Math.round(labelY));
 
   ctx.restore();
 }

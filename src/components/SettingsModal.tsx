@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Download, ExternalLink, Smartphone, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
+import { Check, Download, ExternalLink, Ghost, Smartphone, Trash2, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
 import { AUTHOR_URL, formatDurationMs, GAME_URL } from '../game/shareCard';
 import { THEME_OPTIONS } from '../game/themes';
 import type { HudSnapshot, ThemeId } from '../game/types';
@@ -11,6 +11,8 @@ interface SettingsModalProps {
   onSetTheme: (theme: ThemeId) => void;
   onToggleMute: () => void;
   onSetTouchMode: (mode: boolean | null) => void;
+  onToggleGhost: () => void;
+  onClearGhosts: () => void;
 }
 
 export function SettingsModal({
@@ -19,6 +21,8 @@ export function SettingsModal({
   onSetTheme,
   onToggleMute,
   onSetTouchMode,
+  onToggleGhost,
+  onClearGhosts,
 }: SettingsModalProps) {
   const pal = snap.palette;
   const isDark = snap.theme === 'black';
@@ -234,6 +238,57 @@ export function SettingsModal({
                   );
                 })}
               </div>
+            </div>
+          </section>
+
+          {/* Ghost Run Replay */}
+          <section
+            className="flex items-center justify-between gap-2 p-3"
+            style={{
+              backgroundColor: subSurface,
+              border: `2.5px solid ${borderCol}`,
+            }}
+          >
+            <div className="min-w-0">
+              <h3 className="font-pixel flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider" style={{ color: ink }}>
+                <Ghost className="h-3.5 w-3.5" />
+                Ghost Replay
+              </h3>
+              <p className="mt-0.5 text-[11px] opacity-80" style={{ color: ink }}>
+                {snap.ghostCount > 0
+                  ? `${snap.ghostCount} saved ${snap.ghostCount === 1 ? 'stage' : 'stages'} · Races your best run.`
+                  : 'Records your best run to race on retry.'}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {snap.ghostCount > 0 && (
+                <button
+                  type="button"
+                  aria-label="Clear saved ghosts"
+                  onClick={onClearGhosts}
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center transition-transform active:translate-y-0.5"
+                  style={{
+                    backgroundColor: cardBg,
+                    color: ink,
+                    border: `2px solid ${borderCol}`,
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={2.4} />
+                </button>
+              )}
+              <button
+                type="button"
+                aria-pressed={snap.ghostEnabled}
+                onClick={onToggleGhost}
+                className="font-pixel cursor-pointer px-3 py-1.5 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+                style={{
+                  backgroundColor: snap.ghostEnabled ? (isDark ? '#F2C94C' : pal.tile) : cardBg,
+                  color: snap.ghostEnabled ? (isDark ? '#121418' : '#FFFFFF') : ink,
+                  border: `2.5px solid ${borderCol}`,
+                }}
+              >
+                {snap.ghostEnabled ? 'On' : 'Off'}
+              </button>
             </div>
           </section>
 

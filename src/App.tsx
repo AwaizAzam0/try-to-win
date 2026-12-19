@@ -40,6 +40,11 @@ const INITIAL_SNAPSHOT: HudSnapshot = {
   maxStars: LEVELS.length * STAGES_PER_LEVEL,
   muted: false,
   theme: 'classic',
+  ghostEnabled: true,
+  hasGhost: false,
+  ghostCompleted: false,
+  ghostDurationMs: null,
+  ghostCount: 0,
   palette: LEVELS[0].palette,
   quipText: '',
   showTouchControls: null,
@@ -180,6 +185,8 @@ export default function App() {
           onSetTheme={(theme) => engineRef.current?.setTheme(theme)}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onSetTouchMode={(mode) => engineRef.current?.setTouchMode(mode)}
+          onToggleGhost={() => engineRef.current?.toggleGhost()}
+          onClearGhosts={() => engineRef.current?.clearGhosts()}
         />
       )}
 

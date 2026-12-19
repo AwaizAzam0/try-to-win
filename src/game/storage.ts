@@ -18,6 +18,7 @@ const DEFAULT_SAVE: SaveData = {
   muted: false,
   showTouchControls: null,
   theme: 'classic',
+  ghostEnabled: true,
 };
 
 function sanitizeTheme(raw: unknown): ThemeId {
@@ -91,6 +92,7 @@ interface CompactCookieSave {
   tc: number; // touchControls (-1 auto, 0 off, 1 on)
   t: ThemeId;
   s: string; // packed stars string (0..3 per level)
+  g?: number; // ghostEnabled (0 | 1)
 }
 
 export function encodeCookieSave(data: SaveData): string {
@@ -103,6 +105,7 @@ export function encodeCookieSave(data: SaveData): string {
     tc: data.showTouchControls === null ? -1 : data.showTouchControls ? 1 : 0,
     t: data.theme,
     s: packStarsString(data.levelStars),
+    g: data.ghostEnabled ? 1 : 0,
   };
   return encodeURIComponent(JSON.stringify(compact));
 }
@@ -125,6 +128,7 @@ export function decodeCookieSave(encoded: string): Partial<SaveData> | null {
       muted: parsed.m === 1,
       showTouchControls: parsed.tc === 1 ? true : parsed.tc === 0 ? false : null,
       theme: sanitizeTheme(parsed.t),
+      ghostEnabled: parsed.g === 0 ? false : true,
       levelStars,
       completedLevels,
     };
@@ -179,6 +183,7 @@ function sanitizeLocalSave(parsed: Partial<SaveData>): SaveData {
     muted: Boolean(parsed.muted),
     showTouchControls: typeof parsed.showTouchControls === 'boolean' ? parsed.showTouchControls : null,
     theme: sanitizeTheme(parsed.theme),
+    ghostEnabled: typeof parsed.ghostEnabled === 'boolean' ? parsed.ghostEnabled : true,
   };
 }
 
@@ -212,6 +217,7 @@ function mergeSaves(primary: SaveData, backup: Partial<SaveData>): SaveData {
     muted: primary.muted,
     showTouchControls: primary.showTouchControls,
     theme: primary.theme,
+    ghostEnabled: primary.ghostEnabled,
   };
 }
 

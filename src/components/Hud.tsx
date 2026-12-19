@@ -1,4 +1,4 @@
-import { Gamepad2, Grid2X2, Pause, RotateCcw, Settings, Star, Volume2, VolumeX } from 'lucide-react';
+import { Gamepad2, Ghost, Grid2X2, Pause, RotateCcw, Settings, Star, Volume2, VolumeX } from 'lucide-react';
 import type { HudSnapshot } from '../game/types';
 
 interface HudProps {
@@ -171,6 +171,23 @@ export function Hud({
             </span>
             <span aria-hidden="true" className="hidden md:inline">·</span>
             <span className="hidden md:inline">{formatTime(snap.runTimeMs)}</span>
+            {snap.ghostEnabled && snap.hasGhost && snap.ghostDurationMs !== null && (
+              <>
+                <span aria-hidden="true" className="hidden sm:inline">·</span>
+                <span
+                  className="inline-flex items-center gap-0.5"
+                  aria-label={
+                    snap.ghostCompleted
+                      ? `Ghost personal best ${(snap.ghostDurationMs / 1000).toFixed(1)} seconds`
+                      : `Best attempt ghost ${(snap.ghostDurationMs / 1000).toFixed(1)} seconds`
+                  }
+                  style={{ color: snap.ghostCompleted ? (isDark ? '#F2C94C' : '#B45309') : isDark ? '#93C5FD' : pal.tile }}
+                >
+                  <Ghost className="h-3 w-3 shrink-0" strokeWidth={2.5} />
+                  {snap.ghostCompleted ? 'PB' : 'BEST'} {(snap.ghostDurationMs / 1000).toFixed(1)}s
+                </span>
+              </>
+            )}
           </div>
         </div>
 

@@ -1,4 +1,14 @@
 import { SoundFX } from './audio';
+import {
+  GhostRecorder,
+  isBetterGhost,
+  loadGhosts,
+  makeStageKey,
+  persistGhosts,
+  sampleGhostFrame,
+  type GhostRecording,
+  type GhostStore,
+} from './ghost';
 import { LEVELS } from './levels';
 import { createLevelRuntime, createParticlePool, spawnBurst, stepSimulation, updateParticles } from './physics';
 import { renderGame } from './renderer';
@@ -23,6 +33,10 @@ export class GameEngine {
   private runtime: LevelRuntime;
   private particles: Particle[];
   private save: SaveData;
+  private ghostStore: GhostStore;
+  private ghostRecorder = new GhostRecorder();
+  private activeGhost: GhostRecording | null = null;
+  private attemptFinalized = false;
 
   private levelDeaths = 0;
   private runTimeMs = 0;
@@ -62,12 +76,14 @@ export class GameEngine {
     this.ctx = context;
     this.onSnapshot = onSnapshot;
     this.save = loadSave();
+    this.ghostStore = loadGhosts();
     this.sfx.setMuted(this.save.muted);
 
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, initialLevel));
     this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, initialStage));
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
     this.particles = createParticlePool(128);
+    this.resetGhostForStage();
 
     this.syncResize();
     this.bindEvents();
@@ -244,6 +260,7 @@ export class GameEngine {
     this.clearHeldInputs();
     this.clearParticles();
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
+    this.resetGhostForStage();
     this.setPhase('playing');
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
@@ -287,6 +304,7 @@ export class GameEngine {
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[0], 0), 0);
     this.levelIndex = 0;
     this.stageIndex = 0;
+    this.resetGhostForStage();
     this.setPhase('title');
     this.emitSnapshot(true);
   }
@@ -299,6 +317,7 @@ export class GameEngine {
     this.clearHeldInputs();
     this.clearParticles();
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.resetGhostForStage();
     this.setPhase('playing');
     this.emitSnapshot(true);
   }
@@ -365,6 +384,62 @@ export class GameEngine {
     this.emitSnapshot(true);
   }
 
+  toggleGhost(): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.save.ghostEnabled = !this.save.ghostEnabled;
+    persistSave(this.save);
+    this.syncGhostDataset();
+    this.emitSnapshot(true);
+  }
+
+  clearGhosts(): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.ghostStore = {};
+    this.activeGhost = null;
+    persistGhosts(this.ghostStore);
+    this.syncGhostDataset();
+    this.emitSnapshot(true);
+  }
+
+  private resetGhostForStage(): void {
+    const key = makeStageKey(this.levelIndex, this.stageIndex);
+    this.activeGhost = this.ghostStore[key] ?? null;
+    this.attemptFinalized = false;
+    this.ghostRecorder.reset();
+    this.ghostRecorder.record(0, this.runtime.player, this.runtime.doors, true);
+    this.syncGhostDataset();
+  }
+
+  private finalizeGhost(completed: boolean): void {
+    if (this.attemptFinalized) return;
+    this.attemptFinalized = true;
+    const key = makeStageKey(this.levelIndex, this.stageIndex);
+    const candidate = this.ghostRecorder.finish(
+      key,
+      completed,
+      this.runtime.elapsed,
+      this.runtime.player,
+      this.runtime.doors
+    );
+    const existing = this.ghostStore[key] ?? null;
+    if (isBetterGhost(candidate, existing)) {
+      this.ghostStore[key] = candidate;
+      this.activeGhost = candidate;
+      persistGhosts(this.ghostStore);
+      this.syncGhostDataset();
+    }
+  }
+
+  private syncGhostDataset(): void {
+    const ds = this.canvas.dataset;
+    ds.ghostActive = this.save.ghostEnabled && this.activeGhost !== null ? 'true' : 'false';
+    ds.ghostCompleted = this.activeGhost?.completed ? 'true' : 'false';
+    ds.ghostFrames = String(this.activeGhost?.frames.length ?? 0);
+    ds.ghostMs = String(this.activeGhost?.durationMs ?? 0);
+  }
+
   private currentPalette() {
     return applyTheme(LEVELS[this.levelIndex].palette, this.save.theme);
   }
@@ -397,6 +472,7 @@ export class GameEngine {
   private respawnAttempt(): void {
     this.clearParticles();
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.resetGhostForStage();
     this.jumpQueued = false;
     this.emitSnapshot(true);
   }
@@ -464,6 +540,7 @@ export class GameEngine {
           this.sfx.playGravity();
           break;
         case 'death':
+          this.finalizeGhost(false);
           this.sfx.playDeath();
           this.hitstopTimer = 0.045;
           this.levelDeaths += 1;
@@ -486,6 +563,7 @@ export class GameEngine {
           this.emitSnapshot(true);
           break;
         case 'clear':
+          this.finalizeGhost(true);
           this.sfx.playClear();
           spawnBurst(
             this.particles,
@@ -500,6 +578,7 @@ export class GameEngine {
             220,
             0.48
           );
+          this.emitSnapshot(true);
           break;
       }
     }
@@ -520,6 +599,7 @@ export class GameEngine {
       this.stageIndex += 1;
       this.clearParticles();
       this.runtime = createLevelRuntime(buildLevelStage(LEVELS[idx], this.stageIndex), this.levelDeaths);
+      this.resetGhostForStage();
       this.runtime.quipText = `★ STAR ${earnedStarsNow}! STAGE ${this.stageIndex + 1}/3`;
       this.runtime.quipTimer = 1.65;
       this.emitSnapshot(true);
@@ -569,6 +649,7 @@ export class GameEngine {
     this.levelDeaths = 0;
     this.clearParticles();
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], 0), 0);
+    this.resetGhostForStage();
     this.runtime.quipText = `★★★ LEVEL ${idx + 1} COMPLETE!`;
     this.runtime.quipTimer = 1.65;
     this.emitSnapshot(true);
@@ -595,6 +676,9 @@ export class GameEngine {
         const input = this.readInput();
         const result = stepSimulation(this.runtime, input, dt);
         this.drainEvents();
+        if (!this.attemptFinalized && !this.runtime.player.dead && !this.runtime.player.cleared) {
+          this.ghostRecorder.record(this.runtime.elapsed, this.runtime.player, this.runtime.doors);
+        }
         if (result.shouldRespawn) {
           this.respawnAttempt();
         } else if (result.shouldAdvanceLevel) {
@@ -611,6 +695,11 @@ export class GameEngine {
       updateParticles(this.particles, dt * 0.4);
     }
 
+    const ghostSample =
+      this.save.ghostEnabled && this.phase !== 'title'
+        ? sampleGhostFrame(this.activeGhost, this.runtime.elapsed)
+        : null;
+
     renderGame(
       this.ctx,
       this.viewW,
@@ -620,7 +709,8 @@ export class GameEngine {
       this.phase,
       this.totalTimeSec,
       this.isPortraitLayout(),
-      this.currentPalette()
+      this.currentPalette(),
+      ghostSample
     );
 
     this.rafId = requestAnimationFrame(this.loop);
@@ -652,6 +742,11 @@ export class GameEngine {
       maxStars: LEVELS.length * STAGES_PER_LEVEL,
       muted: this.save.muted,
       theme: this.save.theme,
+      ghostEnabled: this.save.ghostEnabled,
+      hasGhost: this.activeGhost !== null,
+      ghostCompleted: Boolean(this.activeGhost?.completed),
+      ghostDurationMs: this.activeGhost?.durationMs ?? null,
+      ghostCount: Object.keys(this.ghostStore).length,
       palette: this.currentPalette(),
       quipText: this.runtime.quipText,
       showTouchControls: this.save.showTouchControls,

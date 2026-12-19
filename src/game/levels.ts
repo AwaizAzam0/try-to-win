@@ -88,682 +88,740 @@ export const LEVELS: LevelDef[] = [
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 3 — Brutal Saw Wave (100% Difficulty Begins Here!)
+  // LEVEL 3 — Mini Heart Attack (Video 1: Alternating Mustard Tower + Saw Drop)
   // ---------------------------------------------------------------------------
   {
     index: 2,
-    name: 'Saw Wave',
-    subtitle: '100% difficulty starts now. Trust nothing.',
+    name: 'Mini Heart Attack',
+    subtitle: 'Climb fast. Watch the center and the left wall.',
     difficultyLabel: 'BRUTAL',
     palette: {
-      bg: '#FFDDC2',
-      tile: '#C95439',
-      tileDark: '#9B3A24',
-      tileAccent: '#E37A5E',
-      saw: '#D13B32',
-      sawCore: '#FFE0C2',
-      spike: '#9B3A24',
-      player: '#121212',
-      doorFrame: '#6C6C72',
-      doorFill: '#B8B8C0',
-      uiAccent: '#C95439',
-      uiBg: 'rgba(255, 238, 224, 0.92)',
-      uiText: '#3A1912',
-      buttonStroke: '#D97C2B',
-    },
-    spawn: { x: 56, y: 148 },
-    spawnArrow: 'right',
-    quips: ['Keep moving.', 'Mind the ceiling.', 'Classic.', 'Look down next time.'],
-    tiles: [
-      // Outer left wall
-      { id: 'w-left', x: 0, y: 0, w: 32, h: 450 },
-      // Outer right wall
-      { id: 'w-right', x: 768, y: 0, w: 32, h: 450 },
-      // Upper corridor floor (gap at right shaft x=686..768)
-      { id: 'floor-top', x: 32, y: 174, w: 654, h: 32 },
-      // Bottom floor
-      { id: 'floor-bot', x: 32, y: 374, w: 736, h: 76 },
-      // Ceiling trim
-      { id: 'ceil', x: 32, y: 0, w: 736, h: 18 },
-      // Sneaky little right-side riser block
-      { id: 'drop-blocker', x: 644, y: 206, w: 42, h: 64, kind: 'hidden' },
-    ],
-    saws: [
-      // Upper wave saws (hover neatly along top ceiling, drop sequentially!)
-      { id: 's-top-1', x: 165, y: 42, r: 17, spinSpeed: 7 },
-      { id: 's-top-2', x: 245, y: 42, r: 17, spinSpeed: -7 },
-      { id: 's-top-3', x: 325, y: 42, r: 17, spinSpeed: 7 },
-      { id: 's-top-4', x: 405, y: 42, r: 17, spinSpeed: -7 },
-      { id: 's-top-5', x: 485, y: 42, r: 17, spinSpeed: 7 },
-      { id: 's-top-6', x: 565, y: 42, r: 17, spinSpeed: -7 },
-      { id: 's-top-7', x: 645, y: 42, r: 17, spinSpeed: 7 },
-      // Lower corridor decorative row embedded under upper floor — two drop down!
-      { id: 's-bot-1', x: 520, y: 212, r: 16, spinSpeed: 8 },
-      { id: 's-bot-2', x: 390, y: 212, r: 16, spinSpeed: -8 },
-      { id: 's-bot-3', x: 270, y: 212, r: 16, spinSpeed: 8 },
-      { id: 's-bot-4', x: 180, y: 212, r: 16, spinSpeed: -8 },
-      // Sneaky saw that pops from far right corner toward lower floor
-      { id: 's-ambush', x: 600, y: 212, r: 16, spinSpeed: 9 },
-    ],
-    spikes: [
-      // Sneaky floor spike near the bottom of the right drop shaft
-      { id: 'sp-shaft', x: 730, y: 354, w: 32, h: 20, dir: 'up', hidden: true },
-    ],
-    doors: [
-      { id: 'exit', x: 76, y: 332, w: 32, h: 42 },
-    ],
-    triggers: [
-      // Trigger upper wave of saws dropping behind/on player
-      {
-        id: 'tr-wave-1',
-        zone: { x: 120, y: 80, w: 40, h: 100 },
-        actions: [
-          { type: 'moveSaw', id: 's-top-1', toX: 165, toY: 162, speed: 440, delay: 0.14 },
-          { type: 'moveSaw', id: 's-top-2', toX: 245, toY: 162, speed: 440, delay: 0.34 },
-          { type: 'moveSaw', id: 's-top-3', toX: 325, toY: 162, speed: 440, delay: 0.54 },
-          { type: 'moveSaw', id: 's-top-4', toX: 405, toY: 162, speed: 440, delay: 0.74 },
-          { type: 'moveSaw', id: 's-top-5', toX: 485, toY: 162, speed: 440, delay: 0.94 },
-          { type: 'moveSaw', id: 's-top-6', toX: 565, toY: 162, speed: 440, delay: 1.14 },
-          { type: 'moveSaw', id: 's-top-7', toX: 645, toY: 162, speed: 440, delay: 1.34 },
-        ],
-      },
-      // Right shaft landing spike pops as you fall down
-      {
-        id: 'tr-shaft-spike',
-        zone: { x: 686, y: 210, w: 82, h: 170 },
-        actions: [
-          { type: 'popSpike', id: 'sp-shaft', delay: 0.03 },
-        ],
-      },
-      // Lower corridor saw ambushes when walking left back to the door
-      {
-        id: 'tr-lower-1',
-        zone: { x: 540, y: 260, w: 120, h: 120 },
-        requireDir: 'left',
-        actions: [
-          { type: 'moveSaw', id: 's-ambush', toX: 600, toY: 362, speed: 480, delay: 0.0 },
-          { type: 'moveSaw', id: 's-bot-1', toX: 520, toY: 362, speed: 460, delay: 0.16 },
-        ],
-      },
-      {
-        id: 'tr-lower-2',
-        zone: { x: 320, y: 260, w: 140, h: 120 },
-        requireDir: 'left',
-        actions: [
-          { type: 'moveSaw', id: 's-bot-2', toX: 390, toY: 362, speed: 480, delay: 0.0 },
-          { type: 'moveSaw', id: 's-bot-3', toX: 270, toY: 362, speed: 460, delay: 0.18 },
-          { type: 'moveSaw', id: 's-bot-4', toX: 180, toY: 362, speed: 440, delay: 0.36 },
-        ],
-      },
-    ],
-  },
-
-  // ---------------------------------------------------------------------------
-  // LEVEL 2 — Inspired by Video 2 (Sage / Slate-Teal Staircase + Teleport Door)
-  // ---------------------------------------------------------------------------
-  {
-    index: 3,
-    name: 'Trust the Stairs',
-    difficultyLabel: 'BRUTAL',
-    subtitle: 'Going down is easy. Staying there is not.',
-    palette: {
-      bg: '#C8CF98',
-      tile: '#2E5B69',
-      tileDark: '#1F414B',
-      tileAccent: '#467B8A',
-      saw: '#1F414B',
-      sawCore: '#C8CF98',
-      spike: '#1F414B',
-      player: '#121212',
-      doorFrame: '#586066',
-      doorFill: '#BCC2C7',
-      uiAccent: '#2E5B69',
-      uiBg: 'rgba(235, 240, 206, 0.92)',
-      uiText: '#1A3138',
-      buttonStroke: '#D48A3B',
-    },
-    spawn: { x: 64, y: 92 },
-    spawnArrow: 'right',
-    quips: ['Where did the door go?', 'Watch your head.', 'Mind the thorns.'],
-    tiles: [
-      { id: 'w-left', x: 0, y: 0, w: 32, h: 450 },
-      { id: 'w-right', x: 768, y: 0, w: 32, h: 450 },
-      // Top platform (spawn & eventual door destination!)
-      { id: 'st-0', x: 32, y: 120, w: 130, h: 330 },
-      // Descending staircase
-      { id: 'st-1', x: 162, y: 158, w: 66, h: 292 },
-      { id: 'st-2', x: 228, y: 196, w: 66, h: 254 },
-      { id: 'st-3', x: 294, y: 234, w: 66, h: 216 },
-      { id: 'st-4', x: 360, y: 272, w: 66, h: 178 },
-      { id: 'st-5', x: 426, y: 310, w: 66, h: 140 },
-      // Lower landing leading to door
-      { id: 'st-bot', x: 492, y: 348, w: 276, h: 102 },
-      // Giant floating slate block that drops overhead then floats safely up
-      { id: 'big-block', x: 175, y: 28, w: 112, h: 86, kind: 'hidden' },
-    ],
-    saws: [],
-    spikes: [
-      // Curved thorn spikes that pop up on step 4 when descending!
-      { id: 'sp-thorn-1', x: 366, y: 238, w: 54, h: 34, dir: 'up', hidden: true, style: 'thorn' },
-      // Spike right in front of the top-left door? No, keep return climb fun & fair!
-      { id: 'sp-step-2', x: 242, y: 168, w: 38, h: 28, dir: 'up', hidden: true, style: 'thorn' },
-    ],
-    doors: [
-      { id: 'exit', x: 662, y: 306, w: 32, h: 42 },
-    ],
-    triggers: [
-      // Pop thorn spike on step 4 as player approaches step 3
-      {
-        id: 'tr-thorn',
-        zone: { x: 265, y: 130, w: 80, h: 130 },
-        requireDir: 'right',
-        actions: [
-          { type: 'popSpike', id: 'sp-thorn-1', delay: 0.05 },
-        ],
-      },
-      // Teleport the door back to the top-left just before they reach it!
-      {
-        id: 'tr-door-swap',
-        zone: { x: 545, y: 260, w: 110, h: 95 },
-        actions: [
-          { type: 'moveDoor', id: 'exit', toX: 84, toY: 78, instant: true },
-          { type: 'hideSpike', id: 'sp-thorn-1' },
-          { type: 'showTile', id: 'big-block' },
-          { type: 'moveTile', id: 'big-block', toX: 175, toY: 42, speed: 300 },
-          { type: 'quip', text: 'Up you go.' },
-        ],
-      },
-      // While climbing back up, drop step 2 slightly & pop a spike near the top?
-      {
-        id: 'tr-return-drop',
-        afterTrigger: 'tr-door-swap',
-        zone: { x: 290, y: 140, w: 80, h: 150 },
-        requireDir: 'left',
-        actions: [
-          { type: 'popSpike', id: 'sp-step-2', delay: 0.06 },
-          { type: 'moveTile', id: 'st-3', toX: 294, toY: 260, speed: 180 },
-        ],
-      },
-    ],
-  },
-
-  // ---------------------------------------------------------------------------
-  // LEVEL 3 — Inspired by Video 3 (Apricot / Ochre Collapsing Stair Pillars)
-  // ---------------------------------------------------------------------------
-  {
-    index: 4,
-    name: 'Crumbling Stairs',
-    difficultyLabel: 'BRUTAL',
-    subtitle: 'Every step is temporary.',
-    palette: {
-      bg: '#FFB880',
-      tile: '#A2783E',
-      tileDark: '#755326',
-      tileAccent: '#C59A5B',
-      saw: '#755326',
-      sawCore: '#FFB880',
-      spike: '#755326',
+      bg: '#8C6308',
+      tile: '#F0B67F',
+      tileDark: '#593B03',
+      tileAccent: '#FAD4AE',
+      saw: '#9E6B2B',
+      sawCore: '#F0B67F',
+      spike: '#593B03',
       player: '#111111',
       doorFrame: '#6C6C72',
       doorFill: '#C2C4C9',
-      uiAccent: '#A2783E',
-      uiBg: 'rgba(255, 232, 208, 0.92)',
-      uiText: '#3A260D',
+      uiAccent: '#F0B67F',
+      uiBg: 'rgba(255, 240, 214, 0.94)',
+      uiText: '#3A2502',
       buttonStroke: '#D9862B',
     },
-    spawn: { x: 702, y: 342 },
-    spawnArrow: 'left',
-    quips: ['Don’t hesitate.', 'Gravity wins.', 'Almost there!'],
+    spawn: { x: 392, y: 376 },
+    spawnArrow: 'right',
+    quips: ['Mini heart attack!', 'Watch the middle!', 'Climb faster!'],
     tiles: [
-      { id: 'w-outer-l', x: 0, y: 0, w: 28, h: 450 },
-      { id: 'w-left', x: 28, y: 104, w: 92, h: 346 },
-      { id: 'w-right', x: 760, y: 0, w: 40, h: 450 },
-      // Right landing
-      { id: 'start-pad', x: 644, y: 368, w: 116, h: 82 },
-      // Ascending ochre pillars stepping left toward the top-left door
-      { id: 'p-1', x: 572, y: 332, w: 60, h: 118 },
-      { id: 'p-2', x: 498, y: 294, w: 60, h: 156 },
-      { id: 'p-3', x: 424, y: 256, w: 60, h: 194 },
-      { id: 'p-4', x: 350, y: 218, w: 60, h: 232 },
-      { id: 'p-5', x: 276, y: 180, w: 60, h: 270 },
-      { id: 'p-6', x: 202, y: 142, w: 60, h: 308 },
-      { id: 'p-7', x: 128, y: 104, w: 60, h: 346 },
-      // Sneaky safety ledge that slides out from left wall when pillar 7 drops!
-      { id: 'save-ledge', x: 48, y: 132, w: 72, h: 22, kind: 'hidden' },
+      { id: 'w-left', x: 0, y: 0, w: 24, h: 450 },
+      { id: 'w-right', x: 776, y: 0, w: 24, h: 450 },
+      // Base pedestal (right lip extends cleanly past Tier 1 so jump-up never head-bonks)
+      { id: 't-base', x: 336, y: 402, w: 128, h: 48 },
+      // 5 alternating stacked sandstone tiers (zig-zag climb up!)
+      { id: 't-1l', x: 290, y: 344, w: 110, h: 24 },
+      { id: 't-1r', x: 400, y: 344, w: 44, h: 24 },
+      { id: 't-2l', x: 356, y: 286, w: 44, h: 24 },
+      { id: 't-2r', x: 400, y: 286, w: 110, h: 24 },
+      { id: 't-3l', x: 290, y: 228, w: 110, h: 24 },
+      { id: 't-3r', x: 400, y: 228, w: 44, h: 24 },
+      { id: 't-4l', x: 356, y: 170, w: 44, h: 24 },
+      { id: 't-4r', x: 400, y: 170, w: 110, h: 24 },
+      { id: 't-5l', x: 336, y: 112, w: 64, h: 24 },
+      { id: 't-5r', x: 400, y: 112, w: 56, h: 24 },
     ],
-    saws: [],
-    spikes: [],
+    saws: [
+      // Top center sawblade that drops straight down through the tower!
+      { id: 's-top-drop', x: 400, y: 153, r: 16, spinSpeed: 9 },
+      // Left-side rushing mini-heart-attack sawblade!
+      { id: 's-left-rush', x: 110, y: 248, r: 24, spinSpeed: -10 },
+    ],
+    spikes: [
+      // Sneaky outer edge spike on Tier 4 right corner
+      { id: 'sp-t4-edge', x: 486, y: 154, w: 24, h: 16, dir: 'up', hidden: true },
+    ],
     doors: [
-      { id: 'exit', x: 64, y: 62, w: 32, h: 42 },
+      { id: 'exit', x: 384, y: 70, w: 32, h: 42 },
     ],
     triggers: [
-      // As you step onto pillar 1, pillars narrow and start crumbling sequentially behind you!
+      // Reaching Tier 2 drops the top saw down the center shaft & drops t-1l behind you!
       {
-        id: 'tr-p1',
-        zone: { x: 560, y: 260, w: 70, h: 90 },
+        id: 'tr-mha-1',
+        zone: { x: 400, y: 240, w: 110, h: 46 },
         actions: [
-          { type: 'dropTile', id: 'start-pad', delay: 0.2 },
-          { type: 'dropTile', id: 'p-1', delay: 0.42 },
+          { type: 'moveSaw', id: 's-top-drop', toX: 400, toY: 396, speed: 340, delay: 0.12 },
+          { type: 'dropTile', id: 't-1l', delay: 0.2 },
+          { type: 'quip', text: 'Watch the middle!' },
         ],
       },
+      // Reaching Tier 3 rushes the giant left sawblade in for a scare & pops Tier 4 edge spike!
       {
-        id: 'tr-p2',
-        zone: { x: 488, y: 220, w: 70, h: 90 },
-        actions: [{ type: 'dropTile', id: 'p-2', delay: 0.38 }],
-      },
-      {
-        id: 'tr-p3',
-        zone: { x: 414, y: 180, w: 70, h: 90 },
-        actions: [{ type: 'dropTile', id: 'p-3', delay: 0.35 }],
-      },
-      {
-        id: 'tr-p4',
-        zone: { x: 340, y: 140, w: 70, h: 90 },
-        actions: [{ type: 'dropTile', id: 'p-4', delay: 0.35 }],
-      },
-      {
-        id: 'tr-p5',
-        zone: { x: 266, y: 100, w: 70, h: 90 },
-        actions: [{ type: 'dropTile', id: 'p-5', delay: 0.34 }],
-      },
-      {
-        id: 'tr-p6',
-        zone: { x: 192, y: 60, w: 70, h: 90 },
-        actions: [{ type: 'dropTile', id: 'p-6', delay: 0.34 }],
-      },
-      // Final pillar drops when stepped on — sneaky safety ledge pops out!
-      {
-        id: 'tr-p7',
-        zone: { x: 120, y: 30, w: 70, h: 90 },
+        id: 'tr-mha-2',
+        zone: { x: 290, y: 184, w: 110, h: 44 },
         actions: [
-          { type: 'dropTile', id: 'p-7', delay: 0.28 },
-          { type: 'moveTile', id: 'save-ledge', toX: 120, toY: 132, speed: 500 },
+          { type: 'moveSaw', id: 's-left-rush', toX: 248, toY: 248, speed: 460, delay: 0.05 },
+          { type: 'popSpike', id: 'sp-t4-edge', delay: 0.08 },
+          { type: 'quip', text: 'Mini heart attack!' },
+        ],
+      },
+      // Stepping onto the top right ledge starts dropping it behind you!
+      {
+        id: 'tr-mha-top',
+        zone: { x: 406, y: 76, w: 50, h: 36 },
+        actions: [
+          { type: 'dropTile', id: 't-5r', delay: 0.55 },
         ],
       },
     ],
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 4 — Inspired by Video 4 (Chartreuse / Pine Bridge + Giant Chasing Saw)
+  // LEVEL 4 — Hidden Door (Video 2: Sage/Cyan L-Tunnel, Rolling Saws & Hidden Exit)
+  // ---------------------------------------------------------------------------
+  {
+    index: 3,
+    name: 'Hidden Door',
+    subtitle: 'Drop right to unlock the secret exit behind you.',
+    difficultyLabel: 'BRUTAL',
+    palette: {
+      bg: '#BEE3E5',
+      tile: '#55967B',
+      tileDark: '#366551',
+      tileAccent: '#74B59A',
+      saw: '#366551',
+      sawCore: '#BEE3E5',
+      spike: '#366551',
+      player: '#111111',
+      doorFrame: '#586066',
+      doorFill: '#D4DCE0',
+      uiAccent: '#55967B',
+      uiBg: 'rgba(225, 244, 242, 0.94)',
+      uiText: '#1D3D30',
+      buttonStroke: '#D9862B',
+    },
+    spawn: { x: 108, y: 106 },
+    spawnArrow: 'right',
+    quips: ['Where is the door?', 'Look behind you!', 'Jump the saw!'],
+    tiles: [
+      // Outer sage walls enclosing the pale cyan L-corridor
+      { id: 'w-left', x: 0, y: 0, w: 72, h: 450 },
+      { id: 'w-right', x: 728, y: 0, w: 72, h: 450 },
+      { id: 'ceil', x: 72, y: 0, w: 656, h: 78 },
+      // Upper-left spawn shelf
+      { id: 'shelf-spawn', x: 72, y: 132, w: 120, h: 80 },
+      // Upper corridor floor (gap at right drop shaft x=640..728)
+      { id: 'upper-floor', x: 192, y: 186, w: 448, h: 44 },
+      // Bottom corridor floor
+      { id: 'bot-floor', x: 72, y: 342, w: 656, h: 108 },
+      // Left lower divider wall (creates a cozy hidden-door pocket!)
+      { id: 'bot-pocket-l', x: 72, y: 230, w: 168, h: 112 },
+      // Secret gate wall sealing the hidden door alcove until you drop down!
+      { id: 'door-hatch', x: 306, y: 230, w: 34, h: 112 },
+    ],
+    saws: [
+      // Upper rolling saw that charges left along the upper tunnel!
+      { id: 's-upper-roll', x: 616, y: 174, r: 19, spinSpeed: -9 },
+      // Lower rolling saw that guards the return to the hidden door!
+      { id: 's-lower-roll', x: 364, y: 330, r: 19, hidden: true, spinSpeed: 9 },
+      // Sneaky floor saw that pops up right before the hidden door!
+      { id: 's-pop-floor', x: 468, y: 368, r: 18, hidden: true, spinSpeed: -10 },
+    ],
+    spikes: [],
+    doors: [
+      // Hidden door revealed in the lower left-center alcove once gate opens!
+      { id: 'exit', x: 258, y: 300, w: 32, h: 42 },
+    ],
+    triggers: [
+      // Dropping onto the upper corridor launches the upper rolling saw toward you!
+      {
+        id: 'tr-hd-upper',
+        zone: { x: 230, y: 100, w: 70, h: 90 },
+        actions: [
+          { type: 'moveSaw', id: 's-upper-roll', toX: 224, toY: 174, speed: 240, delay: 0.08 },
+        ],
+      },
+      // Dropping down the right shaft reveals the hidden door + wakes the lower floor saw!
+      {
+        id: 'tr-hd-drop',
+        zone: { x: 640, y: 210, w: 88, h: 132 },
+        actions: [
+          { type: 'hideTile', id: 'door-hatch' },
+          { type: 'showSaw', id: 's-lower-roll' },
+          { type: 'moveSaw', id: 's-lower-roll', toX: 610, toY: 330, speed: 255, delay: 0.14 },
+          { type: 'quip', text: 'Found the door!' },
+        ],
+      },
+      // Returning left triggers the hidden floor saw pop!
+      {
+        id: 'tr-hd-pop',
+        zone: { x: 495, y: 250, w: 90, h: 95 },
+        requireDir: 'left',
+        actions: [
+          { type: 'showSaw', id: 's-pop-floor' },
+          { type: 'moveSaw', id: 's-pop-floor', toX: 468, toY: 330, speed: 460, delay: 0.04 },
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // LEVEL 5 — Door Maze (Video 3 Part 1: Center Pedestal, Fake Doors & Closing Stairs)
+  // ---------------------------------------------------------------------------
+  {
+    index: 4,
+    name: 'Door Maze',
+    subtitle: 'Both bottom doors lie. Ride the closing stairs.',
+    difficultyLabel: 'BRUTAL',
+    palette: {
+      bg: '#7A758A',
+      tile: '#6E2F1A',
+      tileDark: '#481B0D',
+      tileAccent: '#94482E',
+      saw: '#481B0D',
+      sawCore: '#7A758A',
+      spike: '#18141C',
+      player: '#111111',
+      doorFrame: '#585A64',
+      doorFill: '#D4D6DC',
+      uiAccent: '#6E2F1A',
+      uiBg: 'rgba(235, 232, 242, 0.94)',
+      uiText: '#2E1108',
+      buttonStroke: '#D9862B',
+    },
+    spawn: { x: 392, y: 312 },
+    spawnArrow: 'right',
+    quips: ['Wrong door!', 'Climb the stairs!', 'Watch the ceiling!'],
+    tiles: [
+      { id: 'w-left', x: 0, y: 0, w: 48, h: 450 },
+      { id: 'w-right', x: 752, y: 0, w: 48, h: 450 },
+      { id: 'ceil', x: 48, y: 0, w: 704, h: 28 },
+      // Center pedestal where player starts
+      { id: 'pedestal', x: 382, y: 338, w: 36, h: 52 },
+      // Main floor segments
+      { id: 'fl-left', x: 48, y: 390, w: 182, h: 60 },
+      { id: 'fl-trap-l', x: 230, y: 390, w: 80, h: 60 },
+      { id: 'fl-mid', x: 310, y: 390, w: 180, h: 60 },
+      { id: 'fl-trap-r', x: 490, y: 390, w: 80, h: 60 },
+      { id: 'fl-right', x: 570, y: 390, w: 182, h: 60 },
+      // Hanging vertical pillar columns (part of Video 3 silhouette!)
+      { id: 'col-1', x: 140, y: 28, w: 22, h: 170 },
+      { id: 'col-2', x: 264, y: 28, w: 22, h: 170 },
+      { id: 'col-3', x: 514, y: 28, w: 22, h: 170 },
+      { id: 'col-4', x: 638, y: 28, w: 22, h: 110 },
+      // Closing staircase steps that morph into an upward path to the real upper exit!
+      { id: 'stair-1', x: 752, y: 344, w: 80, h: 46, kind: 'hidden' },
+      { id: 'stair-2', x: 752, y: 298, w: 96, h: 46, kind: 'hidden' },
+      { id: 'stair-3', x: 752, y: 252, w: 96, h: 46, kind: 'hidden' },
+      // Upper-right exit ledge
+      { id: 'exit-ledge', x: 616, y: 206, w: 136, h: 24 },
+    ],
+    saws: [
+      { id: 's-center', x: 400, y: 66, r: 18, hidden: true, spinSpeed: 9 },
+    ],
+    spikes: [
+      // 5 center ceiling spikes
+      { id: 'sp-ceil-mid', x: 356, y: 28, w: 88, h: 18, dir: 'down' },
+      // Fake door trap spikes
+      { id: 'sp-fake-l', x: 252, y: 372, w: 36, h: 18, dir: 'up', hidden: true },
+      { id: 'sp-fake-r', x: 512, y: 372, w: 36, h: 18, dir: 'up', hidden: true },
+    ],
+    doors: [
+      { id: 'fake-l', x: 254, y: 348, w: 32, h: 42, fake: true },
+      { id: 'fake-r', x: 514, y: 348, w: 32, h: 42, fake: true },
+      { id: 'exit', x: 696, y: 164, w: 32, h: 42 },
+    ],
+    triggers: [
+      // Approaching the fake left door explodes it and drops the floor beneath!
+      {
+        id: 'tr-dm-fake-l',
+        zone: { x: 226, y: 310, w: 72, h: 80 },
+        actions: [
+          { type: 'fakeDoorBreak', id: 'fake-l', spawnSpikeId: 'sp-fake-l' },
+          { type: 'dropTile', id: 'fl-trap-l', delay: 0.14 },
+          { type: 'quip', text: 'Wrong door!' },
+        ],
+      },
+      // Stepping right triggers the staircase morph & drops the fake right door!
+      {
+        id: 'tr-dm-stairs',
+        zone: { x: 486, y: 300, w: 96, h: 90 },
+        actions: [
+          { type: 'fakeDoorBreak', id: 'fake-r', spawnSpikeId: 'sp-fake-r' },
+          { type: 'dropTile', id: 'fl-trap-r', delay: 0.22 },
+          { type: 'showTile', id: 'stair-1' },
+          { type: 'moveTile', id: 'stair-1', toX: 672, toY: 344, speed: 460 },
+          { type: 'showTile', id: 'stair-2' },
+          { type: 'moveTile', id: 'stair-2', toX: 580, toY: 298, speed: 460 },
+          { type: 'showTile', id: 'stair-3' },
+          { type: 'moveTile', id: 'stair-3', toX: 500, toY: 252, speed: 460 },
+          { type: 'showSaw', id: 's-center' },
+          { type: 'moveSaw', id: 's-center', toX: 420, toY: 320, speed: 340, delay: 0.25 },
+          { type: 'quip', text: 'Climb the stairs!' },
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------------------
+  // LEVEL 6 — Inspired by Video 1 ("Devil Level": Ceiling Spikes, Saw Pit & L-Corridor)
   // ---------------------------------------------------------------------------
   {
     index: 5,
-    name: 'Big Blade',
+    name: 'Devil Level',
+    subtitle: 'Watch the ceiling, the floor, and the exit.',
     difficultyLabel: 'BRUTAL',
-    subtitle: 'Just one saw. How bad could it be?',
     palette: {
-      bg: '#BAC96B',
-      tile: '#2C443B',
-      tileDark: '#1E3029',
-      tileAccent: '#486B5D',
-      saw: '#2C443B',
-      sawCore: '#BAC96B',
-      spike: '#1E3029',
+      bg: '#7A7676',
+      tile: '#5E110B',
+      tileDark: '#3D0805',
+      tileAccent: '#8C231B',
+      saw: '#3D0805',
+      sawCore: '#7A7676',
+      spike: '#3D0805',
       player: '#111111',
-      doorFrame: '#58605C',
-      doorFill: '#BCC2BF',
-      uiAccent: '#2C443B',
-      uiBg: 'rgba(229, 237, 179, 0.92)',
-      uiText: '#1A2B24',
+      doorFrame: '#6C6C72',
+      doorFill: '#D4D4DA',
+      uiAccent: '#5E110B',
+      uiBg: 'rgba(235, 224, 222, 0.94)',
+      uiText: '#2A0705',
       buttonStroke: '#D9862B',
     },
-    spawn: { x: 76, y: 274 },
+    spawn: { x: 96, y: 284 },
     spawnArrow: 'right',
-    quips: ['Too slow.', 'Oh, it grows.', 'Wrong side!'],
+    quips: ['Ceiling says hi.', 'Floor turned to saws.', 'Almost in the door!'],
     tiles: [
-      { id: 'w-left', x: 0, y: 0, w: 28, h: 450 },
-      { id: 'w-right', x: 772, y: 0, w: 28, h: 450 },
-      // Left bridge section
-      { id: 'b-left', x: 28, y: 300, w: 492, h: 48 },
-      // Collapsible middle gap section (drops when approaching right!)
-      { id: 'b-gap', x: 520, y: 300, w: 86, h: 48 },
-      // Right bridge section
-      { id: 'b-right', x: 606, y: 300, w: 166, h: 48 },
+      { id: 'w-left', x: 0, y: 0, w: 64, h: 450 },
+      { id: 'w-right', x: 736, y: 0, w: 64, h: 450 },
+      { id: 'ceil', x: 64, y: 0, w: 672, h: 196 },
+      // Seamless floor that splits open into saw pits!
+      { id: 'floor-l', x: 64, y: 310, w: 146, h: 140 },
+      { id: 'floor-trap-a', x: 210, y: 310, w: 120, h: 140 },
+      { id: 'safe-island', x: 330, y: 310, w: 64, h: 140 },
+      { id: 'floor-trap-b', x: 394, y: 310, w: 120, h: 140 },
+      { id: 'floor-r-front', x: 514, y: 310, w: 120, h: 140 },
+      { id: 'floor-r-pocket', x: 634, y: 310, w: 102, h: 140 },
+      // L-shaped overhang block that drops near the end to form a tight pocket
+      { id: 'end-l-wall', x: 610, y: 120, w: 34, h: 66, kind: 'hidden' },
     ],
     saws: [
-      // Huge menacing saw embedded in the bridge
-      { id: 'big-saw', x: 350, y: 300, r: 44, spinSpeed: 6 },
+      // Sawblades hidden beneath the dropping floor sections!
+      { id: 's-pit-1', x: 244, y: 336, r: 22, hidden: true, spinSpeed: 9 },
+      { id: 's-pit-2', x: 298, y: 336, r: 22, hidden: true, spinSpeed: -9 },
+      { id: 's-pit-3', x: 428, y: 336, r: 22, hidden: true, spinSpeed: 9 },
+      { id: 's-pit-4', x: 482, y: 336, r: 22, hidden: true, spinSpeed: -9 },
     ],
-    spikes: [],
+    spikes: [
+      // Ceiling spikes that pop down across the room when you advance!
+      { id: 'sp-ceil-1', x: 164, y: 196, w: 96, h: 22, dir: 'down', hidden: true },
+      { id: 'sp-ceil-2', x: 292, y: 196, w: 96, h: 22, dir: 'down', hidden: true },
+      { id: 'sp-ceil-3', x: 420, y: 196, w: 96, h: 22, dir: 'down', hidden: true },
+      // Sneaky floor spike right before the exit pocket
+      { id: 'sp-end-sneak', x: 540, y: 292, w: 30, h: 18, dir: 'up', hidden: true },
+    ],
     doors: [
-      { id: 'exit', x: 696, y: 258, w: 32, h: 42 },
+      { id: 'exit', x: 676, y: 268, w: 32, h: 42 },
     ],
     triggers: [
-      // Approach the giant saw: it rushes right and shrinks to a cute tiny saw — bait!
+      // Crossing x=150 pops the ceiling spikes & drops the middle floor into spinning saws!
       {
-        id: 'tr-saw-bait',
-        zone: { x: 185, y: 220, w: 60, h: 90 },
+        id: 'tr-devil-start',
+        zone: { x: 145, y: 200, w: 50, h: 115 },
         actions: [
-          { type: 'moveSaw', id: 'big-saw', toX: 540, toY: 300, speed: 290 },
-          { type: 'resizeSaw', id: 'big-saw', toR: 18, speed: 70, delay: 0.25 },
+          { type: 'popSpike', id: 'sp-ceil-1', delay: 0.04 },
+          { type: 'popSpike', id: 'sp-ceil-2', delay: 0.14 },
+          { type: 'popSpike', id: 'sp-ceil-3', delay: 0.24 },
+          { type: 'dropTile', id: 'floor-trap-a', delay: 0.08 },
+          { type: 'dropTile', id: 'floor-trap-b', delay: 0.18 },
+          { type: 'showSaw', id: 's-pit-1', delay: 0.12 },
+          { type: 'showSaw', id: 's-pit-2', delay: 0.12 },
+          { type: 'showSaw', id: 's-pit-3', delay: 0.22 },
+          { type: 'showSaw', id: 's-pit-4', delay: 0.22 },
+          { type: 'quip', text: 'Low jumps only!' },
         ],
       },
-      // As you near the right half, the gap drops and the saw grows HUGE and slowly chases!
+      // Reaching the right side springs the end floor spike and morphs the exit into a pocket!
       {
-        id: 'tr-saw-grow',
-        zone: { x: 430, y: 220, w: 70, h: 90 },
+        id: 'tr-devil-end',
+        zone: { x: 500, y: 210, w: 68, h: 105 },
         actions: [
-          { type: 'dropTile', id: 'b-gap', delay: 0.1 },
-          { type: 'resizeSaw', id: 'big-saw', toR: 38, speed: 120 },
-          { type: 'moveSaw', id: 'big-saw', toX: 696, toY: 286, speed: 300, delay: 0.1 },
-        ],
-      },
-      // Cross toward the right door: door teleports to the left side!
-      {
-        id: 'tr-door-flip',
-        zone: { x: 590, y: 200, w: 90, h: 110 },
-        actions: [
-          { type: 'moveDoor', id: 'exit', toX: 68, toY: 258, instant: true },
-          { type: 'showTile', id: 'b-gap' },
-          { type: 'moveTile', id: 'b-gap', toX: 520, toY: 300, speed: 1000 },
-          { type: 'chaseSaw', id: 'big-saw', speed: 145, delay: 0.18 },
-          { type: 'quip', text: 'Run back!' },
+          { type: 'popSpike', id: 'sp-end-sneak', delay: 0.05 },
+          { type: 'showTile', id: 'end-l-wall' },
+          { type: 'moveTile', id: 'end-l-wall', toX: 610, toY: 196, speed: 460 },
+          { type: 'moveTile', id: 'floor-r-pocket', toX: 634, toY: 346, speed: 340 },
+          { type: 'moveDoor', id: 'exit', toX: 676, toY: 304, speed: 340 },
         ],
       },
     ],
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 5 — Inspired by Video 5 (Sky Blue / Cerulean Enclosed Maze "Room 14")
+  // LEVEL 7 — Five Pillars (Video 4: Crimson Pit, 5 Sage Towers & Rising Pop Blocks)
   // ---------------------------------------------------------------------------
   {
     index: 6,
-    name: 'Room 14',
+    name: 'Five Pillars',
+    subtitle: 'Hop the rising red blocks over every spike.',
     difficultyLabel: 'BRUTAL',
-    subtitle: 'Press the button. Or don’t.',
     palette: {
-      bg: '#A7D8F8',
-      tile: '#0F8BC2',
-      tileDark: '#0A628B',
-      tileAccent: '#3BAFE0',
-      saw: '#0F8BC2',
-      sawCore: '#A7D8F8',
-      spike: '#0A628B',
+      bg: '#7C1919',
+      tile: '#7C927E',
+      tileDark: '#4D5D4F',
+      tileAccent: '#9DB39F',
+      saw: '#9E2222',
+      sawCore: '#7C927E',
+      spike: '#9E2222',
       player: '#111111',
-      doorFrame: '#5B6770',
-      doorFill: '#C2CDD6',
-      uiAccent: '#0F8BC2',
-      uiBg: 'rgba(220, 241, 255, 0.92)',
-      uiText: '#08364A',
+      doorFrame: '#586066',
+      doorFill: '#E2E4E9',
+      uiAccent: '#7C927E',
+      uiBg: 'rgba(246, 232, 232, 0.94)',
+      uiText: '#3A0A0A',
       buttonStroke: '#D9862B',
     },
-    spawn: { x: 102, y: 120 },
+    spawn: { x: 88, y: 322 },
     spawnArrow: 'right',
-    quips: ['Sneaky button.', 'Watch the tunnel!', 'One more saw.'],
+    quips: ['Drop through the notch!', 'Mind the pit spikes!', 'Hop the blocks!'],
     tiles: [
-      // Enclosed box frame
-      { id: 'box-top', x: 40, y: 20, w: 720, h: 36 },
-      { id: 'box-bot', x: 40, y: 394, w: 720, h: 36 },
-      { id: 'box-left', x: 40, y: 20, w: 40, h: 410 },
-      { id: 'box-right', x: 720, y: 20, w: 40, h: 410 },
-      // Upper ledge platform
-      { id: 'mid-upper', x: 80, y: 150, w: 340, h: 34 },
-      // Right upper stopper
-      { id: 'mid-step', x: 486, y: 150, w: 120, h: 34 },
-      // Center divider tunnel floor (leads back left to drop shaft at x=606..720)
-      { id: 'mid-lower', x: 196, y: 256, w: 410, h: 34 },
-      // Small safety lip near left drop so player can jump down cleanly
-      { id: 'left-nub', x: 80, y: 256, w: 36, h: 34 },
+      { id: 'w-left', x: 0, y: 0, w: 40, h: 450 },
+      { id: 'w-right', x: 760, y: 0, w: 40, h: 450 },
+      // 5 Upper hanging sage pillars with notch cutouts
+      { id: 'up-1', x: 48, y: 24, w: 100, h: 226 },
+      { id: 'up-2', x: 192, y: 24, w: 100, h: 226 },
+      { id: 'up-3', x: 336, y: 24, w: 100, h: 226 },
+      { id: 'up-4', x: 480, y: 24, w: 100, h: 226 },
+      { id: 'up-5', x: 624, y: 24, w: 100, h: 226 },
+      // 5 Lower pillar bases forming the crimson-gap bridge
+      { id: 'lo-1', x: 48, y: 348, w: 108, h: 102 },
+      { id: 'lo-2', x: 186, y: 348, w: 112, h: 102 },
+      { id: 'lo-3', x: 330, y: 348, w: 112, h: 102 },
+      { id: 'lo-4', x: 474, y: 348, w: 112, h: 102 },
+      { id: 'lo-5', x: 618, y: 348, w: 116, h: 102 },
+      // 4 Crimson pop-up bridge blocks rising inside the pillar notches (Video 4!)
+      { id: 'pop-1', x: 152, y: 452, w: 32, h: 32, kind: 'hidden' },
+      { id: 'pop-2', x: 298, y: 452, w: 30, h: 32, kind: 'hidden' },
+      { id: 'pop-3', x: 442, y: 452, w: 30, h: 32, kind: 'hidden' },
+      { id: 'pop-4', x: 586, y: 452, w: 30, h: 32, kind: 'hidden' },
     ],
     saws: [
-      // Upper sneaky ambush saw
-      { id: 'saw-up', x: 380, y: 150, r: 16, hidden: true, spinSpeed: 9 },
-      // Lower corridor horizontal charging saws
-      { id: 'saw-low-1', x: 110, y: 378, r: 18, hidden: true, spinSpeed: -9 },
-      { id: 'saw-low-2', x: 690, y: 378, r: 18, hidden: true, spinSpeed: 9 },
-      // Tunnel saw above mid-lower
-      { id: 'saw-mid', x: 520, y: 244, r: 16, hidden: true, spinSpeed: 8 },
+      // Sneaky patrolling crimson saw in Pillar 3 notch
+      { id: 's-pil-3', x: 386, y: 254, r: 16, hidden: true, spinSpeed: 9 },
     ],
-    spikes: [],
-    buttons: [
-      { id: 'btn-1', x: 298, y: 142, w: 44, h: 8, dir: 'up' },
+    spikes: [
+      // Crimson floor spikes that pop on the lower pillar edges unless you hop the rising blocks!
+      { id: 'sp-p2', x: 224, y: 334, w: 32, h: 14, dir: 'up', hidden: true },
+      { id: 'sp-p3', x: 368, y: 334, w: 32, h: 14, dir: 'up', hidden: true },
+      { id: 'sp-p4', x: 512, y: 334, w: 32, h: 14, dir: 'up', hidden: true },
     ],
     doors: [
-      { id: 'exit', x: 144, y: 352, w: 32, h: 42 },
+      { id: 'exit', x: 678, y: 306, w: 32, h: 42 },
     ],
     triggers: [
-      // Button triggers sneaky upper saw pop & opens middle surprise
+      // Stepping toward the first gap drops in the 4 crimson blocks & pops floor spikes!
       {
-        id: 'tr-btn',
-        onButton: 'btn-1',
+        id: 'tr-5p-wake',
+        zone: { x: 120, y: 260, w: 60, h: 90 },
         actions: [
-          { type: 'showSaw', id: 'saw-up' },
-          { type: 'moveSaw', id: 'saw-up', toX: 215, toY: 150, speed: 250 },
-          { type: 'quip', text: 'Oops.' },
+          { type: 'showTile', id: 'pop-1' },
+          { type: 'moveTile', id: 'pop-1', toX: 152, toY: 324, speed: 460 },
+          { type: 'showTile', id: 'pop-2' },
+          { type: 'moveTile', id: 'pop-2', toX: 298, toY: 324, speed: 460 },
+          { type: 'showTile', id: 'pop-3' },
+          { type: 'moveTile', id: 'pop-3', toX: 442, toY: 324, speed: 460 },
+          { type: 'showTile', id: 'pop-4' },
+          { type: 'moveTile', id: 'pop-4', toX: 586, toY: 324, speed: 460 },
+          { type: 'popSpike', id: 'sp-p2', delay: 0.12 },
+          { type: 'popSpike', id: 'sp-p3', delay: 0.2 },
+          { type: 'popSpike', id: 'sp-p4', delay: 0.28 },
+          { type: 'quip', text: 'Hop the red blocks!' },
         ],
       },
-      // Jumping onto right upper step triggers tunnel saw
+      // Passing Pillar 3 wakes the ceiling sawblade
       {
-        id: 'tr-right-step',
-        zone: { x: 495, y: 80, w: 100, h: 80 },
+        id: 'tr-5p-saw',
+        zone: { x: 340, y: 260, w: 90, h: 90 },
         actions: [
-          { type: 'showSaw', id: 'saw-mid' },
-          { type: 'moveSaw', id: 'saw-mid', toX: 340, toY: 244, speed: 210 },
-        ],
-      },
-      // Dropping to lower floor triggers two charging corridor saws (hop them!)
-      {
-        id: 'tr-lower-charge',
-        zone: { x: 480, y: 300, w: 230, h: 100 },
-        actions: [
-          { type: 'showSaw', id: 'saw-low-1' },
-          { type: 'moveSaw', id: 'saw-low-1', toX: 670, toY: 378, speed: 245, delay: 0.12 },
-        ],
-      },
-      {
-        id: 'tr-door-saw',
-        zone: { x: 220, y: 300, w: 160, h: 100 },
-        requireDir: 'left',
-        actions: [
-          { type: 'showSaw', id: 'saw-low-2' },
-          { type: 'moveSaw', id: 'saw-low-2', toX: 110, toY: 378, speed: 215, delay: 0.1 },
+          { type: 'showSaw', id: 's-pil-3' },
+          { type: 'moveSaw', id: 's-pil-3', toX: 386, toY: 266, speed: 240 },
         ],
       },
     ],
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 6 — Gravity Flip (Dusty Rose / Deep Plum)
+  // LEVEL 8 — Freefall Chute (Video 6: Jagged Zig-Zag Drop onto 6 Doors)
   // ---------------------------------------------------------------------------
   {
     index: 7,
-    name: 'Up Is Down',
+    name: 'Freefall Chute',
+    subtitle: 'Thread the spikes and aim straight for Door #2.',
     difficultyLabel: 'BRUTAL',
-    subtitle: 'Check the ceiling before jumping.',
     palette: {
-      bg: '#EED0CC',
-      tile: '#4E2D3E',
-      tileDark: '#361E2A',
-      tileAccent: '#74485E',
-      saw: '#B83948',
-      sawCore: '#EED0CC',
-      spike: '#361E2A',
+      bg: '#777188',
+      tile: '#621712',
+      tileDark: '#3E0C09',
+      tileAccent: '#8C2A23',
+      saw: '#3E0C09',
+      sawCore: '#777188',
+      spike: '#621712',
       player: '#111111',
-      doorFrame: '#665E63',
-      doorFill: '#CAC2C7',
-      uiAccent: '#4E2D3E',
-      uiBg: 'rgba(247, 231, 229, 0.92)',
-      uiText: '#2E1823',
-      buttonStroke: '#D47F3B',
+      doorFrame: '#5C5A6E',
+      doorFill: '#D4D2DE',
+      uiAccent: '#621712',
+      uiBg: 'rgba(235, 232, 242, 0.94)',
+      uiText: '#2A0705',
+      buttonStroke: '#D9862B',
     },
-    spawn: { x: 64, y: 326 },
+    spawn: { x: 392, y: 34 },
     spawnArrow: 'right',
-    quips: ['Ceiling says hi.', 'Which way is up?', 'Gravity disagrees.'],
+    quips: ['Steer while falling!', '5 doors lie.', 'Pick door #2!'],
     tiles: [
-      { id: 'w-left', x: 0, y: 0, w: 30, h: 450 },
-      { id: 'w-right', x: 770, y: 0, w: 30, h: 450 },
-      { id: 'ceil', x: 30, y: 0, w: 740, h: 52 },
-      { id: 'floor-1', x: 30, y: 352, w: 280, h: 98 },
-      { id: 'floor-gap-spikes', x: 310, y: 404, w: 250, h: 46 },
-      { id: 'floor-2', x: 560, y: 352, w: 210, h: 98 },
-      // Mid ceiling pillar obstacle
-      { id: 'ceil-bump', x: 388, y: 52, w: 68, h: 64 },
+      { id: 'w-left', x: 0, y: 0, w: 40, h: 450 },
+      { id: 'w-right', x: 760, y: 0, w: 40, h: 450 },
+      // Tiny collapsing spawn block at top
+      { id: 'top-pad', x: 374, y: 60, w: 52, h: 16 },
+      // Zig-zag chute walls (left & right stepped baffles guiding fall R -> L -> R)
+      { id: 'baffle-l1', x: 40, y: 90, w: 280, h: 44 },
+      { id: 'baffle-r1', x: 480, y: 90, w: 280, h: 44 },
+      { id: 'baffle-l2', x: 40, y: 170, w: 350, h: 44 },
+      { id: 'baffle-r2', x: 540, y: 170, w: 220, h: 44 },
+      { id: 'baffle-l3', x: 40, y: 250, w: 230, h: 44 },
+      { id: 'baffle-r3', x: 420, y: 250, w: 340, h: 44 },
+      // Bottom chamber floor split under the 6 doors (5 fake doors collapse!)
+      { id: 'bot-l', x: 40, y: 400, w: 228, h: 50 },
+      { id: 'bot-fake-1', x: 268, y: 400, w: 44, h: 50 },
+      { id: 'bot-real', x: 312, y: 400, w: 52, h: 50 },
+      { id: 'bot-fake-3', x: 364, y: 400, w: 44, h: 50 },
+      { id: 'bot-fake-4', x: 408, y: 400, w: 44, h: 50 },
+      { id: 'bot-fake-5', x: 452, y: 400, w: 44, h: 50 },
+      { id: 'bot-r', x: 496, y: 400, w: 264, h: 50 },
     ],
-    saws: [
-      { id: 'g-saw', x: 520, y: 210, r: 22, patrol: { dx: 0, dy: 70, speed: 3.1 }, spinSpeed: 7 },
-    ],
+    saws: [],
     spikes: [
-      { id: 'sp-pit', x: 320, y: 382, w: 230, h: 22, dir: 'up' },
-      // Sneaky ceiling spike right where naive flippers hit!
-      { id: 'sp-ceil-trap', x: 210, y: 52, w: 48, h: 22, dir: 'down', hidden: true },
+      // Jagged chute edge spikes lining the zig-zag drop walls!
+      { id: 'sp-c1', x: 320, y: 96, w: 14, h: 32, dir: 'right' },
+      { id: 'sp-c2', x: 526, y: 176, w: 14, h: 32, dir: 'left' },
+      { id: 'sp-c3', x: 270, y: 256, w: 14, h: 32, dir: 'right' },
     ],
     doors: [
-      { id: 'exit', x: 688, y: 310, w: 32, h: 42 },
+      // 6 doors lined up at the bottom — only Door #2 (x=322) is real!
+      { id: 'fake-d1', x: 274, y: 358, w: 32, h: 42, fake: true },
+      { id: 'exit', x: 322, y: 358, w: 32, h: 42 },
+      { id: 'fake-d3', x: 370, y: 358, w: 32, h: 42, fake: true },
+      { id: 'fake-d4', x: 414, y: 358, w: 32, h: 42, fake: true },
+      { id: 'fake-d5', x: 458, y: 358, w: 32, h: 42, fake: true },
+      { id: 'fake-d6', x: 504, y: 358, w: 32, h: 42, fake: true },
     ],
     triggers: [
+      // Moving left or right off spawn drops the top pad so you immediately free-fall!
       {
-        id: 'tr-flip-up',
-        zone: { x: 230, y: 220, w: 56, h: 136 },
+        id: 'tr-fc-start-l',
+        zone: { x: 310, y: 20, w: 74, h: 54 },
         actions: [
-          { type: 'flipGravity', value: -1 },
-          { type: 'popSpike', id: 'sp-ceil-trap', delay: 0.42 },
-          { type: 'quip', text: 'Gravity: OFF' },
+          { type: 'dropTile', id: 'top-pad', delay: 0.18 },
         ],
       },
       {
-        id: 'tr-flip-down',
-        zone: { x: 575, y: 52, w: 72, h: 260 },
+        id: 'tr-fc-start-r',
+        zone: { x: 416, y: 20, w: 74, h: 54 },
         actions: [
-          { type: 'flipGravity', value: 1 },
+          { type: 'dropTile', id: 'top-pad', delay: 0.18 },
         ],
+      },
+      // Fake doors collapse the floor underneath them!
+      {
+        id: 'tr-fc-f1',
+        zone: { x: 270, y: 350, w: 38, h: 50 },
+        actions: [{ type: 'dropTile', id: 'bot-fake-1', delay: 0.04 }],
+      },
+      {
+        id: 'tr-fc-f3',
+        zone: { x: 366, y: 350, w: 40, h: 50 },
+        actions: [{ type: 'dropTile', id: 'bot-fake-3', delay: 0.04 }],
+      },
+      {
+        id: 'tr-fc-f4',
+        zone: { x: 410, y: 350, w: 40, h: 50 },
+        actions: [{ type: 'dropTile', id: 'bot-fake-4', delay: 0.04 }],
+      },
+      {
+        id: 'tr-fc-f5',
+        zone: { x: 454, y: 350, w: 40, h: 50 },
+        actions: [{ type: 'dropTile', id: 'bot-fake-5', delay: 0.04 }],
       },
     ],
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 7 — Phantom Floor & Fake Door (Lavender / Indigo)
+  // LEVEL 9 — Twin Corridor (Video 3 Part 2: Stacked Trap Hallway & Center Saw)
   // ---------------------------------------------------------------------------
   {
     index: 8,
-    name: 'Phantom Door',
+    name: 'Twin Corridor',
+    subtitle: 'Go right up top, fake out below, jump the ambush pit.',
     difficultyLabel: 'BRUTAL',
-    subtitle: 'Not every exit wants you to leave.',
     palette: {
-      bg: '#DDD7F0',
-      tile: '#39306B',
-      tileDark: '#26204B',
-      tileAccent: '#584D96',
-      saw: '#8F3174',
-      sawCore: '#DDD7F0',
-      spike: '#26204B',
+      bg: '#7A758A',
+      tile: '#6E2F1A',
+      tileDark: '#481B0D',
+      tileAccent: '#94482E',
+      saw: '#6E2F1A',
+      sawCore: '#7A758A',
+      spike: '#18141C',
       player: '#111111',
-      doorFrame: '#5C5A6E',
-      doorFill: '#C5C3D4',
-      uiAccent: '#39306B',
-      uiBg: 'rgba(238, 235, 249, 0.92)',
-      uiText: '#1E1842',
-      buttonStroke: '#D4863B',
+      doorFrame: '#585A64',
+      doorFill: '#D4D6DC',
+      uiAccent: '#6E2F1A',
+      uiBg: 'rgba(235, 232, 242, 0.94)',
+      uiText: '#2E1108',
+      buttonStroke: '#D9862B',
     },
-    spawn: { x: 54, y: 284 },
+    spawn: { x: 92, y: 158 },
     spawnArrow: 'right',
-    quips: ['Wrong door.', 'Cardboard floor.', 'Nice try!'],
+    quips: ['Mind the gap below!', 'Look up!', 'Almost to the door!'],
     tiles: [
-      { id: 'w-left', x: 0, y: 0, w: 28, h: 450 },
-      { id: 'w-right', x: 772, y: 0, w: 28, h: 450 },
-      // Island 1 (spawn)
-      { id: 'i-1', x: 28, y: 310, w: 120, h: 140 },
-      // Fake bridge plank!
-      { id: 'fake-plank', x: 148, y: 310, w: 76, h: 28, kind: 'fake' },
-      // Island 2
-      { id: 'i-2', x: 224, y: 294, w: 240, h: 156 },
-      // Dropping plank to Island 3
-      { id: 'drop-plank', x: 464, y: 294, w: 80, h: 28 },
-      // Island 3 (real exit)
-      { id: 'i-3', x: 580, y: 274, w: 192, h: 176 },
+      { id: 'w-left', x: 0, y: 0, w: 48, h: 450 },
+      { id: 'w-right', x: 752, y: 0, w: 48, h: 450 },
+      { id: 'ceil', x: 48, y: 0, w: 704, h: 32 },
+      // Upper corridor shelf (gap at right drop shaft x=648..752)
+      { id: 'up-shelf', x: 48, y: 184, w: 600, h: 28 },
+      // Lower corridor floor with trap pit in center!
+      { id: 'bot-l', x: 48, y: 382, w: 286, h: 68 },
+      { id: 'bot-trap-mid', x: 334, y: 382, w: 120, h: 68 },
+      { id: 'bot-r', x: 454, y: 382, w: 298, h: 68 },
+      // Secret step block that lowers from upper shelf? No, keep upper path crisp!
     ],
     saws: [
-      { id: 's-patrol', x: 520, y: 178, r: 22, patrol: { dx: 0, dy: 70, speed: 3.4 }, spinSpeed: -8 },
+      // Hanging center sawblade that drops straight into the lower center pit!
+      { id: 's-center-drop', x: 394, y: 60, r: 18, hidden: true, spinSpeed: 10 },
+      // Upper chase saw that nudges you forward
+      { id: 's-up-patrol', x: 380, y: 148, r: 16, patrol: { dx: 110, dy: 0, speed: 2.8 }, spinSpeed: -8 },
     ],
     spikes: [
-      // Hidden spike replacing the fake door!
-      { id: 'fake-door-spike', x: 356, y: 266, w: 36, h: 28, dir: 'up', hidden: true },
+      // 5 center ceiling spikes
+      { id: 'sp-ceil-5', x: 350, y: 32, w: 88, h: 20, dir: 'down' },
+      // Lower sneaky spike near the right landing
+      { id: 'sp-bot-r', x: 540, y: 364, w: 34, h: 18, dir: 'up', hidden: true },
     ],
     doors: [
-      { id: 'fake-exit', x: 358, y: 252, w: 32, h: 42, fake: true },
-      { id: 'exit', x: 694, y: 232, w: 32, h: 42 },
+      { id: 'fake-exit', x: 594, y: 340, w: 32, h: 42, fake: true },
+      { id: 'exit', x: 106, y: 340, w: 32, h: 42 },
     ],
     triggers: [
-      // Approaching the fake door explodes it into spikes!
+      // Approaching the fake lower door breaks it into nothing and wakes the floor spike
       {
-        id: 'tr-fake-door',
-        zone: { x: 296, y: 210, w: 66, h: 90 },
+        id: 'tr-tc-fake',
+        zone: { x: 584, y: 310, w: 60, h: 80 },
         actions: [
-          { type: 'fakeDoorBreak', id: 'fake-exit', spawnSpikeId: 'fake-door-spike' },
-          { type: 'quip', text: 'Psych!' },
+          { type: 'fakeDoorBreak', id: 'fake-exit' },
+          { type: 'popSpike', id: 'sp-bot-r', delay: 0.06 },
+          { type: 'quip', text: 'Go left!' },
         ],
       },
-      // Plank drops right as you touch it
+      // Returning left opens the center pit and drops the center sawblade into the gap!
       {
-        id: 'tr-plank-drop',
-        zone: { x: 458, y: 220, w: 72, h: 80 },
+        id: 'tr-tc-ambush',
+        zone: { x: 465, y: 280, w: 72, h: 105 },
+        requireDir: 'left',
         actions: [
-          { type: 'dropTile', id: 'drop-plank', delay: 0.14 },
+          { type: 'dropTile', id: 'up-shelf', delay: 0.04 },
+          { type: 'dropTile', id: 'bot-trap-mid', delay: 0.06 },
+          { type: 'showSaw', id: 's-center-drop' },
+          { type: 'moveSaw', id: 's-center-drop', toX: 394, toY: 356, speed: 440, delay: 0.14 },
+          { type: 'quip', text: 'Jump the pit!' },
         ],
       },
     ],
   },
 
   // ---------------------------------------------------------------------------
-  // LEVEL 8 — Saw Rush (Warm Cream / Crimson)
+  // LEVEL 10 — Inspired by Video 2 ("What A Game": Pitfall, Falling Spikes, Pop Block)
   // ---------------------------------------------------------------------------
   {
     index: 9,
-    name: 'Shrink Ray',
+    name: 'What A Game',
+    subtitle: 'Wait for the end.',
     difficultyLabel: 'BRUTAL',
-    subtitle: 'Big problems require small jumps.',
     palette: {
-      bg: '#F7EFE0',
-      tile: '#9E312D',
-      tileDark: '#6E1F1C',
-      tileAccent: '#C9544F',
-      saw: '#2B2B30',
-      sawCore: '#F7EFE0',
-      spike: '#6E1F1C',
+      bg: '#817F92',
+      tile: '#511610',
+      tileDark: '#330B07',
+      tileAccent: '#7A2A22',
+      saw: '#330B07',
+      sawCore: '#817F92',
+      spike: '#511610',
       player: '#111111',
-      doorFrame: '#5C5854',
-      doorFill: '#CAC4BC',
-      uiAccent: '#9E312D',
-      uiBg: 'rgba(250, 245, 235, 0.92)',
-      uiText: '#3A1110',
+      doorFrame: '#666470',
+      doorFill: '#D4D4DC',
+      uiAccent: '#511610',
+      uiBg: 'rgba(235, 232, 240, 0.94)',
+      uiText: '#260805',
       buttonStroke: '#D9862B',
     },
-    spawn: { x: 62, y: 318 },
+    spawn: { x: 80, y: 304 },
     spawnArrow: 'right',
-    quips: ['Size matters.', 'Just a little hop.', 'Keep going!'],
+    quips: ['Wait... what?!', 'Look up in the pit!', 'Ankara Messi!'],
     tiles: [
-      { id: 'w-left', x: 0, y: 0, w: 28, h: 450 },
-      { id: 'w-right', x: 772, y: 0, w: 28, h: 450 },
-      { id: 'floor-main', x: 28, y: 344, w: 744, h: 106 },
-      // Dip wall & raised exit ledge
-      { id: 'step-mid', x: 380, y: 292, w: 72, h: 52 },
-      { id: 'exit-ledge', x: 632, y: 280, w: 140, h: 64 },
+      { id: 'w-left', x: 0, y: 0, w: 40, h: 450 },
+      { id: 'w-right', x: 760, y: 0, w: 40, h: 450 },
+      { id: 'ceil', x: 40, y: 0, w: 720, h: 100 },
+      // Seamless floor that hides two devious traps!
+      { id: 'fl-1', x: 40, y: 330, w: 280, h: 120 },
+      { id: 'fl-pit1', x: 320, y: 330, w: 48, h: 120 },
+      { id: 'fl-pit1-bot', x: 320, y: 424, w: 48, h: 26 },
+      { id: 'fl-2', x: 368, y: 330, w: 120, h: 120 },
+      { id: 'fl-pit2', x: 488, y: 330, w: 96, h: 120 },
+      { id: 'fl-3', x: 584, y: 330, w: 176, h: 120 },
+      // Pop-up block trap right over Pit 2!
+      { id: 'pop-block', x: 488, y: 334, w: 96, h: 42, kind: 'hidden' },
     ],
-    saws: [
-      { id: 'pulse-1', x: 230, y: 256, r: 22, pulse: { minR: 16, maxR: 46, speed: 3.1 }, spinSpeed: 7 },
-      { id: 'pulse-2', x: 528, y: 296, r: 20, pulse: { minR: 16, maxR: 40, speed: 3.7 }, spinSpeed: -8 },
-      { id: 'chase-end', x: 740, y: 120, r: 20, hidden: true, spinSpeed: 10 },
-    ],
+    saws: [],
     spikes: [
-      { id: 'sp-low', x: 300, y: 322, w: 46, h: 22, dir: 'up', hidden: true },
+      // 3 spikes above Pit 1 that drop down onto anyone trapped in the shaft!
+      { id: 'sp-pit-drop', x: 324, y: 100, w: 40, h: 22, dir: 'down', hidden: true },
+      // Final floor spikes before the door!
+      { id: 'sp-end', x: 590, y: 312, w: 80, h: 18, dir: 'up', hidden: true },
     ],
     doors: [
-      { id: 'exit', x: 696, y: 238, w: 32, h: 42 },
+      { id: 'exit', x: 702, y: 288, w: 32, h: 42 },
     ],
     triggers: [
+      // Approaching Pit 1 opens the floor shaft!
       {
-        id: 'tr-sp-low',
-        zone: { x: 235, y: 260, w: 60, h: 90 },
-        actions: [{ type: 'popSpike', id: 'sp-low', delay: 0.12 }],
-      },
-      // Exit hops upward onto raised ledge when you get near!
-      {
-        id: 'tr-door-hop',
-        zone: { x: 575, y: 200, w: 90, h: 140 },
+        id: 'tr-wag-pit1',
+        zone: { x: 262, y: 240, w: 64, h: 100 },
         actions: [
-          { type: 'moveDoor', id: 'exit', toX: 696, toY: 226, speed: 460 },
-          { type: 'moveTile', id: 'exit-ledge', toX: 632, toY: 268, speed: 460 },
-          { type: 'showSaw', id: 'chase-end' },
-          { type: 'moveSaw', id: 'chase-end', toX: 380, toY: 266, speed: 260, delay: 0.15 },
+          { type: 'hideTile', id: 'fl-pit1', delay: 0.03 },
+          { type: 'popSpike', id: 'sp-pit-drop', delay: 0.08 },
+        ],
+      },
+      // Falling inside Pit 1 drops the 3 ceiling spikes right down into the pit!
+      {
+        id: 'tr-wag-pit-crush',
+        zone: { x: 318, y: 338, w: 52, h: 90 },
+        actions: [
+          { type: 'moveSpike', id: 'sp-pit-drop', toX: 324, toY: 402, speed: 520, delay: 0.35 },
+          { type: 'quip', text: 'Wait wait wait!' },
+        ],
+      },
+      // Clearing Pit 1 pops up the maroon block AND drops Pit 2 underneath it!
+      {
+        id: 'tr-wag-pop-block',
+        zone: { x: 396, y: 210, w: 72, h: 125 },
+        actions: [
+          { type: 'showTile', id: 'pop-block' },
+          { type: 'moveTile', id: 'pop-block', toX: 488, toY: 274, speed: 540 },
+          { type: 'dropTile', id: 'fl-pit2', delay: 0.05 },
+        ],
+      },
+      // Touching the pop-up block drops it AND pops the final floor spikes!
+      {
+        id: 'tr-wag-end',
+        zone: { x: 492, y: 190, w: 86, h: 95 },
+        actions: [
+          { type: 'dropTile', id: 'pop-block', delay: 0.28 },
+          { type: 'popSpike', id: 'sp-end', delay: 0.05 },
+          { type: 'quip', text: 'Jump the spikes!' },
         ],
       },
     ],

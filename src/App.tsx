@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { LevelsModal, PauseModal, VictoryModal } from './components/GameModals';
+import { GiveNowModal } from './components/GiveNowModal';
 import { Hud } from './components/Hud';
+import { OverviewPage } from './components/OverviewPage';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
@@ -10,6 +12,35 @@ import { LEVELS } from './game/levels';
 import { STAGES_PER_LEVEL } from './game/stages';
 import type { HudSnapshot } from './game/types';
 import { usePWAInstall } from './hooks/usePWAInstall';
+
+function isOverviewLocation(): boolean {
+  if (typeof window === 'undefined') return false;
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const params = new URLSearchParams(window.location.search);
+  return (
+    path.endsWith('/overview') ||
+    window.location.hash === '#/overview' ||
+    params.get('page') === 'overview'
+  );
+}
+
+function buildOverviewUrl(): string {
+  const cleanPath = window.location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  if (cleanPath.endsWith('/overview')) {
+    return window.location.pathname + window.location.search;
+  }
+  const base = cleanPath === '' ? '' : cleanPath;
+  return `${base}/overview${window.location.search}`;
+}
+
+function buildGameUrl(): string {
+  const cleanPath = window.location.pathname
+    .replace(/\/index\.html$/, '')
+    .replace(/\/overview\/?$/, '')
+    .replace(/\/+$/, '');
+  const base = cleanPath === '' ? '/' : `${cleanPath}/`;
+  return `${base}${window.location.search}`;
+}
 
 function detectTouchViewport(): boolean {
   if (typeof window === 'undefined') return false;
@@ -60,13 +91,45 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [snap, setSnap] = useState<HudSnapshot>(INITIAL_SNAPSHOT);
   const [isTouchViewport, setIsTouchViewport] = useState<boolean>(detectTouchViewport);
+  const [pageView, setPageView] = useState<'game' | 'overview'>(() =>
+    isOverviewLocation() ? 'overview' : 'game'
+  );
+  const [giveNowOpen, setGiveNowOpen] = useState(false);
   const { isOnline } = usePWAInstall();
 
   useEffect(() => {
     const onResize = () => setIsTouchViewport(detectTouchViewport());
+    const onPopState = () => {
+      setPageView(isOverviewLocation() ? 'overview' : 'game');
+    };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setExternalModalOpen(pageView === 'overview' || giveNowOpen);
+  }, [pageView, giveNowOpen]);
+
+  const navigateToOverview = () => {
+    engineRef.current?.pause();
+    engineRef.current?.setSettingsOpen(false);
+    engineRef.current?.setLevelsOpen(false);
+    if (!isOverviewLocation()) {
+      window.history.pushState({ view: 'overview' }, '', buildOverviewUrl());
+    }
+    setPageView('overview');
+  };
+
+  const navigateToGame = () => {
+    if (isOverviewLocation()) {
+      window.history.pushState({ view: 'game' }, '', buildGameUrl());
+    }
+    setPageView('game');
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -116,7 +179,7 @@ export default function App() {
 
       {!isOnline && (
         <div
-          className="font-pixel pointer-events-none fixed bottom-3 left-3 z-50 flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase"
+          className="font-pixel pointer-events-none fixed bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase"
           style={{
             backgroundColor: '#181C24',
             color: '#F2C94C',
@@ -128,7 +191,7 @@ export default function App() {
         </div>
       )}
 
-      {snap.phase === 'title' && !snap.levelsOpen && !snap.settingsOpen && (
+      {pageView === 'game' && snap.phase === 'title' && !snap.levelsOpen && !snap.settingsOpen && (
         <TitleOverlay
           palette={snap.palette}
           theme={snap.theme}
@@ -187,6 +250,11 @@ export default function App() {
           onSetTouchMode={(mode) => engineRef.current?.setTouchMode(mode)}
           onToggleGhost={() => engineRef.current?.toggleGhost()}
           onClearGhosts={() => engineRef.current?.clearGhosts()}
+          onOpenOverview={navigateToOverview}
+          onOpenGiveNow={() => {
+            engineRef.current?.setSettingsOpen(false);
+            setGiveNowOpen(true);
+          }}
         />
       )}
 
@@ -195,6 +263,24 @@ export default function App() {
           snap={snap}
           onPlayAgain={() => engineRef.current?.playAgain()}
           onTitle={() => engineRef.current?.goToTitle()}
+        />
+      )}
+
+      {pageView === 'overview' && (
+        <OverviewPage
+          palette={snap.palette}
+          theme={snap.theme}
+          suspendEscape={giveNowOpen}
+          onPlayGame={navigateToGame}
+          onOpenGiveNow={() => setGiveNowOpen(true)}
+        />
+      )}
+
+      {giveNowOpen && (
+        <GiveNowModal
+          palette={snap.palette}
+          theme={snap.theme}
+          onClose={() => setGiveNowOpen(false)}
         />
       )}
     </main>

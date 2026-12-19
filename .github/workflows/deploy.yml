@@ -39,8 +39,8 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
-        # If hosting at a subpath like awaizazam0.github.io/games/try-to-win/,
-        # change the command above to: npx vite build --base=/games/try-to-win/
+        # If hosting at a subpath like awaizazam0.github.io/try-to-win/,
+        # relative base ('./') is already configured in vite.config.ts.
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

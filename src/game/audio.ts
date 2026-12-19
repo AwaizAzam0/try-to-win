@@ -4,6 +4,7 @@ import type { DeathCause } from './types';
 export class SoundFX {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private deathNoiseBuffer: AudioBuffer | null = null;
 
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -190,19 +191,24 @@ export class SoundFX {
     }
 
     const noiseLen = cause === 'pit' ? 0.08 : 0.13;
-    const noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * noiseLen), ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < data.length; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    const targetSamples = Math.floor(ctx.sampleRate * 0.14);
+    if (!this.deathNoiseBuffer || this.deathNoiseBuffer.sampleRate !== ctx.sampleRate || this.deathNoiseBuffer.length !== targetSamples) {
+      const buf = ctx.createBuffer(1, targetSamples, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      }
+      this.deathNoiseBuffer = buf;
     }
     const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuf;
+    noise.buffer = this.deathNoiseBuffer;
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(cause === 'pit' ? 0.05 : 0.1, t);
     nGain.gain.exponentialRampToValueAtTime(0.001, t + noiseLen);
     noise.connect(nGain);
     nGain.connect(ctx.destination);
     noise.start(t);
+    noise.stop(t + noiseLen + 0.01);
   }
 
   /** Sparkling rising arpeggio for collecting a level star (1st, 2nd, or 3rd). */

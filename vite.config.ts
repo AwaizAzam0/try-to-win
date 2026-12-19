@@ -123,6 +123,19 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+
+          // Emit overview.html and overview/index.html so direct loads of
+          // /try-to-win/overview or /try-to-win/overview/ resolve on GitHub Pages.
+          const indexHtmlPath = path.resolve(distDir, 'index.html');
+          if (fs.existsSync(indexHtmlPath)) {
+            const indexHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+            fs.writeFileSync(path.resolve(distDir, 'overview.html'), indexHtml, 'utf-8');
+
+            const overviewDir = path.resolve(distDir, 'overview');
+            fs.mkdirSync(overviewDir, {recursive: true});
+            const nestedHtml = indexHtml.replace(/(href|src)="\.\//g, '$1="../');
+            fs.writeFileSync(path.resolve(overviewDir, 'index.html'), nestedHtml, 'utf-8');
+          }
         },
       },
     ],

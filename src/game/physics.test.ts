@@ -135,71 +135,139 @@ test('jump physics respect gravity and variable jump cut', () => {
 });
 
 test('coyote time allows jumping briefly after walking off a ledge', () => {
-  const rt = createLevelRuntime(LEVELS[2]);
-  rt.player.x = 674;
-  rt.player.y = 174 - rt.player.h;
+  const rt = createLevelRuntime(LEVELS[0]);
+  rt.player.x = 334;
+  rt.player.y = 344 - rt.player.h;
   rt.player.grounded = true;
   stepSimulation(rt, { left: false, right: true, jump: false, jumpJustPressed: false }, DT);
-  rt.player.x = 690;
+  rt.player.x = 356;
   rt.player.grounded = false;
   rt.player.coyoteTimer = 0.08;
   stepSimulation(rt, { left: false, right: false, jump: true, jumpJustPressed: true }, DT);
   assert.ok(rt.player.vy < -300, 'Expected coyote jump to trigger upward velocity');
 });
 
-test('Level 3 (Saw Wave) triggers brutal saw wave and collision kills player', () => {
+test('Level 3 (Mini Heart Attack) triggers center drop saw, left rush saw, and edge spike', () => {
   const rt = createLevelRuntime(LEVELS[2]);
-  assert.equal(rt.def.name, 'Saw Wave');
-  for (let i = 0; i < 90; i++) {
-    stepSimulation(rt, { left: false, right: true, jump: false, jumpJustPressed: false }, DT);
-  }
-  const tr = rt.triggers.find((t) => t.id === 'tr-wave-1');
-  assert.equal(tr?.fired, true, 'Expected Level 3 saw wave trigger to fire');
+  assert.equal(rt.def.name, 'Mini Heart Attack');
 
-  const saw = rt.saws[0];
+  // Step onto Tier 2 right
+  rt.player.x = 420;
+  rt.player.y = 260;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.triggers.find((t) => t.id === 'tr-mha-1')?.fired, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-top-drop')?.targetY, 396);
+  assert.equal(rt.tiles.find((t) => t.id === 't-1l')?.falling, true);
+
+  // Step onto Tier 3 left
+  rt.player.x = 310;
+  rt.player.y = 202;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.triggers.find((t) => t.id === 'tr-mha-2')?.fired, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-left-rush')?.targetX, 248);
+  assert.equal(rt.spikes.find((sp) => sp.id === 'sp-t4-edge')?.active, true);
+
+  // Saw collision kills player
+  const saw = rt.saws.find((s) => s.id === 's-top-drop')!;
   rt.player.invulnTimer = 0;
   rt.player.vx = 0;
   rt.player.vy = 0;
   rt.player.x = saw.x - rt.player.w / 2;
-  rt.player.y = 174 - rt.player.h;
+  rt.player.y = saw.y - rt.player.h / 2;
   stepSimulation(rt, IDLE, DT);
   assert.equal(rt.player.dead, true, 'Expected saw collision to kill player');
 });
 
-test('Level 4 (Trust the Stairs) teleports exit door back to top-left', () => {
+test('Level 4 (Hidden Door) unlocks hidden alcove gate and activates lower saws', () => {
   const rt = createLevelRuntime(LEVELS[3]);
-  assert.equal(rt.def.name, 'Trust the Stairs');
-  const door = rt.doors.find((d) => d.id === 'exit')!;
-  assert.equal(door.x, 662);
+  assert.equal(rt.def.name, 'Hidden Door');
+  assert.equal(rt.tiles.find((t) => t.id === 'door-hatch')?.active, true);
 
-  rt.player.x = 560;
-  rt.player.y = 300;
-  stepSimulation(rt, IDLE, DT);
-  assert.equal(door.x, 84);
-  assert.equal(door.y, 78);
-});
-
-test('Level 8 (Up Is Down) reverses gravity upward', () => {
-  const rt = createLevelRuntime(LEVELS[7]);
-  assert.equal(rt.def.name, 'Up Is Down');
-  assert.equal(rt.player.gravityDir, 1);
-  rt.player.x = 245;
-  rt.player.y = 300;
-  stepSimulation(rt, IDLE, DT);
-  assert.equal(rt.player.gravityDir, -1);
-});
-
-test('Level 9 (Phantom Door) fake door explodes into a spike without clearing', () => {
-  const rt = createLevelRuntime(LEVELS[8]);
-  assert.equal(rt.def.name, 'Phantom Door');
-  const fakeDoor = rt.doors.find((d) => d.id === 'fake-exit')!;
-  assert.equal(fakeDoor.fake, true);
-  rt.player.x = 310;
+  // Drop down the right shaft
+  rt.player.x = 670;
   rt.player.y = 260;
   stepSimulation(rt, IDLE, DT);
-  assert.equal(fakeDoor.active, false);
-  assert.equal(rt.player.cleared, false);
-  assert.equal(rt.spikes.find((s) => s.id === 'fake-door-spike')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'door-hatch')?.active, false);
+  assert.equal(rt.saws.find((s) => s.id === 's-lower-roll')?.active, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-lower-roll')?.targetX, 610);
+
+  // Returning left wakes floor pop saw
+  rt.player.x = 530;
+  rt.player.y = 310;
+  stepSimulation(rt, { left: true, right: false, jump: false, jumpJustPressed: false }, DT);
+  assert.equal(rt.saws.find((s) => s.id === 's-pop-floor')?.active, true);
+});
+
+test('Level 5 (Door Maze) breaks fake doors and slides closing staircase into place', () => {
+  const rt = createLevelRuntime(LEVELS[4]);
+  assert.equal(rt.def.name, 'Door Maze');
+
+  // Approach fake left door
+  rt.player.x = 250;
+  rt.player.y = 360;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.doors.find((d) => d.id === 'fake-l')?.active, false);
+  assert.equal(rt.spikes.find((s) => s.id === 'sp-fake-l')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'fl-trap-l')?.falling, true);
+
+  // Approach fake right door to deploy closing staircase
+  rt.player.x = 510;
+  rt.player.y = 360;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.doors.find((d) => d.id === 'fake-r')?.active, false);
+  assert.equal(rt.tiles.find((t) => t.id === 'stair-1')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'stair-2')?.targetX, 580);
+  assert.equal(rt.tiles.find((t) => t.id === 'stair-3')?.targetX, 500);
+});
+
+test('Level 7 (Five Pillars) raises crimson pop blocks and wakes Pillar 3 saw', () => {
+  const rt = createLevelRuntime(LEVELS[6]);
+  assert.equal(rt.def.name, 'Five Pillars');
+
+  rt.player.x = 135;
+  rt.player.y = 322;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'pop-1')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'pop-4')?.targetY, 324);
+
+  rt.player.x = 370;
+  rt.player.y = 322;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.saws.find((s) => s.id === 's-pil-3')?.active, true);
+});
+
+test('Level 8 (Freefall Chute) drops top pad on move and collapses fake door floors', () => {
+  const rt = createLevelRuntime(LEVELS[7]);
+  assert.equal(rt.def.name, 'Freefall Chute');
+  assert.equal(rt.tiles.find((t) => t.id === 'top-pad')?.falling, false);
+
+  rt.player.x = 350;
+  rt.player.y = 34;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'top-pad')?.falling, true);
+
+  rt.player.x = 380;
+  rt.player.y = 370;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'bot-fake-3')?.falling, true);
+});
+
+test('Level 9 (Twin Corridor) breaks lower fake door and springs center saw pit ambush', () => {
+  const rt = createLevelRuntime(LEVELS[8]);
+  assert.equal(rt.def.name, 'Twin Corridor');
+
+  rt.player.x = 600;
+  rt.player.y = 350;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.doors.find((d) => d.id === 'fake-exit')?.active, false);
+  assert.equal(rt.spikes.find((s) => s.id === 'sp-bot-r')?.active, true);
+
+  rt.player.x = 490;
+  rt.player.y = 350;
+  stepSimulation(rt, { left: true, right: false, jump: false, jumpJustPressed: false }, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'bot-trap-mid')?.falling, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-center-drop')?.active, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-center-drop')?.targetY, 356);
 });
 
 test('Level 11 (noooooo) triggers hanging saw pillar, air spikes, and end plank drop', () => {
@@ -252,3 +320,271 @@ test('Level 100 (The Summit) clears game and themes/share URLs behave properly',
   assert.ok(fb.includes('42'));
   assert.ok(x.includes('02%3A05'));
 });
+
+test('Level 6 (Devil Level) triggers ceiling spikes, saw pit floor, and end pocket morph', () => {
+  const rt = createLevelRuntime(LEVELS[5]);
+  assert.equal(rt.def.name, 'Devil Level');
+
+  rt.player.x = 160;
+  rt.player.y = 280;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.spikes.find((s) => s.id === 'sp-ceil-1')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'floor-trap-a')?.falling, true);
+  assert.equal(rt.saws.find((s) => s.id === 's-pit-1')?.active, true);
+
+  rt.player.x = 540;
+  rt.player.y = 280;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'end-l-wall')?.active, true);
+  assert.equal(rt.doors.find((d) => d.id === 'exit')?.targetY, 304);
+});
+
+test('Level 10 (What A Game) opens pitfall, drops ceiling spikes, and raises pop-up block', () => {
+  const rt = createLevelRuntime(LEVELS[9]);
+  assert.equal(rt.def.name, 'What A Game');
+
+  rt.player.x = 280;
+  rt.player.y = 300;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'fl-pit1')?.active, false);
+  assert.equal(rt.spikes.find((s) => s.id === 'sp-pit-drop')?.active, true);
+
+  rt.player.x = 336;
+  rt.player.y = 360;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.spikes.find((s) => s.id === 'sp-pit-drop')?.targetY, 402);
+
+  rt.player.x = 420;
+  rt.player.y = 280;
+  stepSimulation(rt, IDLE, DT);
+  assert.equal(rt.tiles.find((t) => t.id === 'pop-block')?.active, true);
+  assert.equal(rt.tiles.find((t) => t.id === 'fl-pit2')?.falling, true);
+});
+
+test('Level 1, Level 6 (Devil Level), and Level 10 (What A Game) are completable with real inputs', () => {
+  // Level 1: hold right and hop across gap
+  const rt1 = createLevelRuntime(LEVELS[0]);
+  for (let i = 0; i < 240 && !rt1.player.cleared; i++) {
+    const needJump = rt1.player.grounded && rt1.player.x >= 325 && rt1.player.x <= 355;
+    stepSimulation(rt1, { left: false, right: true, jump: needJump, jumpJustPressed: needJump }, DT);
+  }
+  assert.equal(rt1.player.dead, false, 'Level 1 run should not die');
+  assert.equal(rt1.player.cleared, true, 'Level 1 should clear cleanly');
+
+  // Level 6 (Devil Level): low tap-jumps over saw pits + end sneak spike
+  const rt6 = createLevelRuntime(LEVELS[5]);
+  for (let i = 0; i < 360 && !rt6.player.cleared; i++) {
+    const p = rt6.player;
+    // Short tap jump before pit A (x~180..210), pit B (x~365..394), and end spike (x~528..552)
+    const wantTapJump =
+      p.grounded &&
+      ((p.x >= 178 && p.x <= 206) ||
+        (p.x >= 362 && p.x <= 390) ||
+        (p.x >= 508 && p.x <= 534));
+    // Keep jumps low under ceiling spikes (x < 516), then normal jump over end-sneak spike
+    const holdLowJump = p.x < 516 ? p.vy < -220 : p.vy < -140;
+    stepSimulation(rt6, { left: false, right: true, jump: wantTapJump || holdLowJump, jumpJustPressed: wantTapJump }, DT);
+  }
+  assert.equal(rt6.player.dead, false, `Level 6 died at x=${rt6.player.x.toFixed(1)}, y=${rt6.player.y.toFixed(1)}`);
+  assert.equal(rt6.player.cleared, true, 'Level 6 (Devil Level) should be completable');
+
+  // Level 10 (What A Game): jump early over Pit 1, hop onto pop-block, jump final spikes
+  const rt10 = createLevelRuntime(LEVELS[9]);
+  for (let i = 0; i < 360 && !rt10.player.cleared; i++) {
+    const p = rt10.player;
+    const wantJump =
+      p.grounded &&
+      ((p.x >= 285 && p.x <= 318) ||
+        (p.x >= 452 && p.x <= 486) ||
+        (p.x >= 545 && p.x <= 584));
+    const holdFull = p.x >= 545 ? p.vy < 120 : p.vy < -80;
+    stepSimulation(rt10, { left: false, right: true, jump: wantJump || holdFull, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt10.player.dead, false, `Level 10 died at x=${rt10.player.x.toFixed(1)}, y=${rt10.player.y.toFixed(1)}`);
+  assert.equal(rt10.player.cleared, true, 'Level 10 (What A Game) should be completable');
+});
+
+test('Levels 3, 4, 5, 7, 8, and 9 are completable with real inputs', () => {
+  // Level 3 (Mini Heart Attack): zig-zag up tiers dodging the center saw
+  const rt3 = createLevelRuntime(LEVELS[2]);
+  let lastFloorY3 = 402;
+  for (let i = 0; i < 480 && !rt3.player.cleared; i++) {
+    const p = rt3.player;
+    if (p.grounded) lastFloorY3 = Math.round(p.y + p.h);
+    let left = false;
+    let right = false;
+    let wantJump = false;
+    if (lastFloorY3 >= 400) {
+      if (p.grounded) {
+        right = p.x < 448;
+        wantJump = p.x >= 444;
+      } else if (p.y + p.h <= 344) {
+        left = true;
+      } else if (p.x < 448) {
+        right = true;
+      }
+    } else if (lastFloorY3 >= 342) {
+      if (p.grounded) {
+        left = p.x > 316;
+        wantJump = p.x <= 324;
+      } else if (p.y + p.h <= 286 || p.x < 342) {
+        right = true;
+      }
+    } else if (lastFloorY3 >= 284) {
+      if (p.grounded) {
+        right = p.x < 454;
+        wantJump = p.x >= 450;
+      } else if (p.y + p.h <= 228) {
+        left = true;
+      } else if (p.x < 452) {
+        right = true;
+      }
+    } else if (lastFloorY3 >= 226) {
+      if (p.grounded) {
+        left = p.x > 332;
+        wantJump = p.x <= 336;
+      } else if (p.y + p.h <= 170) {
+        right = true;
+      } else if (p.x > 332) {
+        left = true;
+      }
+    } else if (lastFloorY3 >= 168) {
+      if (p.grounded) {
+        right = p.x < 454;
+        wantJump = p.x >= 450;
+      } else if (p.y + p.h <= 112) {
+        left = true;
+      } else if (p.x < 452) {
+        right = true;
+      }
+    } else {
+      if (p.x > 392) left = true;
+      else if (p.x < 386) right = true;
+    }
+    const hold = p.vy < 40;
+    stepSimulation(rt3, { left, right, jump: wantJump || hold, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt3.player.dead, false, `Level 3 died at x=${rt3.player.x.toFixed(1)}, y=${rt3.player.y.toFixed(1)}`);
+  assert.equal(rt3.player.cleared, true, 'Level 3 (Mini Heart Attack) should be completable');
+
+  // Level 4 (Hidden Door): run right, jump upper saw, drop right shaft, return left over lower & pop saws
+  const rt4 = createLevelRuntime(LEVELS[3]);
+  for (let i = 0; i < 600 && !rt4.player.cleared; i++) {
+    const p = rt4.player;
+    const upperSaw = rt4.saws.find((s) => s.id === 's-upper-roll')!;
+    const lowerSaw = rt4.saws.find((s) => s.id === 's-lower-roll')!;
+    const popSaw = rt4.saws.find((s) => s.id === 's-pop-floor')!;
+    const inUpper = p.y < 230;
+    const left = !inUpper;
+    const right = inUpper;
+    const distUpper = upperSaw.x - (p.x + p.w / 2);
+    const distLower = (p.x + p.w / 2) - lowerSaw.x;
+    const distPop = (p.x + p.w / 2) - popSaw.x;
+    const wantJump =
+      p.grounded &&
+      ((inUpper && distUpper > 10 && distUpper < 85) ||
+        (!inUpper && Math.abs(distLower) < 85 && lowerSaw.active) ||
+        (!inUpper && distPop > 0 && distPop < 85 && popSaw.active));
+    stepSimulation(rt4, { left, right, jump: wantJump || p.vy < -40, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt4.player.dead, false, `Level 4 died at x=${rt4.player.x.toFixed(1)}, y=${rt4.player.y.toFixed(1)}`);
+  assert.equal(rt4.player.cleared, true, 'Level 4 (Hidden Door) should be completable');
+
+  // Level 5 (Door Maze): head right, hop over fake-r trap onto right floor, climb stair-1 -> stair-2 -> stair-3 -> exit-ledge
+  const rt5 = createLevelRuntime(LEVELS[4]);
+  for (let i = 0; i < 540 && !rt5.player.cleared; i++) {
+    const p = rt5.player;
+    const floorY = Math.round(p.y + p.h);
+    const stairsReady = rt5.triggers.find((t) => t.id === 'tr-dm-stairs')?.fired ?? false;
+    let left = false;
+    let right = false;
+    let wantJump = false;
+    if (stairsReady && floorY <= 210 && p.x >= 590) {
+      right = true;
+    } else if (stairsReady && floorY <= 254 && p.x >= 490) {
+      right = p.x < 605;
+      wantJump = p.grounded && p.x >= 565;
+    } else if (stairsReady && floorY <= 300 && p.x >= 560) {
+      left = p.x > 602;
+      wantJump = p.grounded && p.x <= 616;
+    } else if (stairsReady && floorY <= 346 && p.x >= 650) {
+      left = p.x > 688;
+      wantJump = p.grounded && p.x <= 698;
+    } else {
+      // On pedestal or main floor: go right, jump fake-r trap (x=472..496), then jump onto stair-1 at x>=632
+      right = p.x < 710;
+      wantJump = p.grounded && ((p.x >= 472 && p.x <= 496) || (p.x >= 632 && p.x <= 666));
+    }
+    if (!p.grounded && stairsReady) {
+      if (p.y + p.h < 252 && p.x < 630 && p.x >= 500) right = true;
+      else if (p.y + p.h < 298 && p.x > 580 && floorY > 254) left = true;
+    }
+    stepSimulation(rt5, { left, right, jump: wantJump || p.vy < 40, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt5.player.dead, false, `Level 5 died at x=${rt5.player.x.toFixed(1)}, y=${rt5.player.y.toFixed(1)}`);
+  assert.equal(rt5.player.cleared, true, 'Level 5 (Door Maze) should be completable');
+
+  // Level 7 (Five Pillars): run right and low-hop each crimson bridge & pillar spike
+  const rt7 = createLevelRuntime(LEVELS[6]);
+  for (let i = 0; i < 420 && !rt7.player.cleared; i++) {
+    const p = rt7.player;
+    const wantJump =
+      p.grounded &&
+      ((p.x >= 124 && p.x <= 140) ||
+        (p.x >= 196 && p.x <= 216) ||
+        (p.x >= 268 && p.x <= 284) ||
+        (p.x >= 340 && p.x <= 360) ||
+        (p.x >= 412 && p.x <= 428) ||
+        (p.x >= 484 && p.x <= 504) ||
+        (p.x >= 556 && p.x <= 572));
+    const holdLow = p.vy < -170;
+    stepSimulation(rt7, { left: false, right: true, jump: wantJump || holdLow, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt7.player.dead, false, `Level 7 died at x=${rt7.player.x.toFixed(1)}, y=${rt7.player.y.toFixed(1)}`);
+  assert.equal(rt7.player.cleared, true, 'Level 7 (Five Pillars) should be completable');
+
+  // Level 8 (Freefall Chute): step right off top-pad, steer through chute center (395..415) then left into Door #2 (x=322)
+  const rt8 = createLevelRuntime(LEVELS[7]);
+  for (let i = 0; i < 420 && !rt8.player.cleared; i++) {
+    const p = rt8.player;
+    let left = false;
+    let right = false;
+    if (p.y < 80 && p.x < 432) {
+      right = true;
+    } else if (p.y < 150) {
+      if (p.x > 416) left = true;
+      else if (p.x < 395) right = true;
+    } else if (p.y < 230) {
+      if (p.x > 412) left = true;
+      else if (p.x < 398) right = true;
+    } else {
+      // Lower chute & bottom chamber: aim straight for real Door #2 at x=330
+      if (p.x > 336) left = true;
+      else if (p.x < 322) right = true;
+    }
+    stepSimulation(rt8, { left, right, jump: false, jumpJustPressed: false }, DT);
+  }
+  assert.equal(rt8.player.dead, false, `Level 8 died at x=${rt8.player.x.toFixed(1)}, y=${rt8.player.y.toFixed(1)}`);
+  assert.equal(rt8.player.cleared, true, 'Level 8 (Freefall Chute) should be completable');
+
+  // Level 9 (Twin Corridor): run right on upper shelf jumping patrol saw, drop right shaft, go left jumping sp-bot-r and center saw pit
+  const rt9 = createLevelRuntime(LEVELS[8]);
+  for (let i = 0; i < 600 && !rt9.player.cleared; i++) {
+    const p = rt9.player;
+    const upper = p.y < 200;
+    const upSaw = rt9.saws.find((s) => s.id === 's-up-patrol')!;
+    const right = upper;
+    const left = !upper;
+    const distUpSaw = upSaw.x - (p.x + p.w / 2);
+    const wantJump =
+      p.grounded &&
+      ((upper && distUpSaw > 10 && distUpSaw < 85) ||
+        (!upper && ((p.x >= 570 && p.x <= 596) || (p.x >= 454 && p.x <= 482))));
+    const hold = !upper && p.x < 500 ? p.vy < 140 : p.vy < -280;
+    stepSimulation(rt9, { left, right, jump: wantJump || hold, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(rt9.player.dead, false, `Level 9 died at x=${rt9.player.x.toFixed(1)}, y=${rt9.player.y.toFixed(1)}`);
+  assert.equal(rt9.player.cleared, true, 'Level 9 (Twin Corridor) should be completable');
+});
+
+

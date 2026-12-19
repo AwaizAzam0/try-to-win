@@ -16,18 +16,18 @@ import {
   type TriggerAction,
 } from './types';
 
-export const MOVE_SPEED = 225;
-export const ACCEL_GROUND = 2600;
-export const DECEL_GROUND = 2800;
-export const ACCEL_AIR = 1850;
-export const DECEL_AIR = 950;
+export const MOVE_SPEED = 250;
+export const ACCEL_GROUND = 3100;
+export const DECEL_GROUND = 3200;
+export const ACCEL_AIR = 2200;
+export const DECEL_AIR = 1050;
 export const GRAVITY = 1520;
 export const MAX_FALL_SPEED = 680;
 export const JUMP_VEL = 505;
 export const COYOTE_TIME = 0.1;
 export const JUMP_BUFFER = 0.12;
-export const DEATH_RESPAWN_DELAY = 0.48;
-export const CLEAR_ADVANCE_DELAY = 0.38;
+export const DEATH_RESPAWN_DELAY = 0.3;
+export const CLEAR_ADVANCE_DELAY = 0.24;
 
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -78,6 +78,7 @@ export function createLevelRuntime(def: LevelDef, attemptsThisLevel = 0): LevelR
     popProgress: sp.hidden ? 0 : 1,
     popping: false,
     delay: 0,
+    moveSpeed: 0,
   }));
 
   const buttons = (def.buttons ?? []).map((b) => ({
@@ -226,6 +227,19 @@ function applyTriggerAction(rt: LevelRuntime, action: TriggerAction): void {
         sp.active = false;
         sp.popping = false;
         sp.popProgress = 0;
+      }
+      break;
+    }
+    case 'moveSpike': {
+      const sp = rt.spikes.find((s) => s.id === action.id);
+      if (sp) {
+        sp.active = true;
+        sp.popping = true;
+        sp.targetX = action.toX;
+        sp.targetY = action.toY;
+        sp.moveSpeed = action.speed ?? 480;
+        sp.delay = action.delay ?? 0;
+        rt.pendingEvents.push({ type: 'trap' });
       }
       break;
     }
@@ -698,6 +712,21 @@ function updateSpikes(rt: LevelRuntime, dt: number): void {
     }
     if (sp.popping && sp.popProgress < 1) {
       sp.popProgress = Math.min(1, sp.popProgress + dt * 9.5);
+    }
+    if (sp.targetX !== undefined && sp.targetY !== undefined) {
+      const dx = sp.targetX - sp.x;
+      const dy = sp.targetY - sp.y;
+      const dist = Math.hypot(dx, dy);
+      const step = sp.moveSpeed * dt;
+      if (dist <= step) {
+        sp.x = sp.targetX;
+        sp.y = sp.targetY;
+        sp.targetX = undefined;
+        sp.targetY = undefined;
+      } else {
+        sp.x += (dx / dist) * step;
+        sp.y += (dy / dist) * step;
+      }
     }
   }
 }

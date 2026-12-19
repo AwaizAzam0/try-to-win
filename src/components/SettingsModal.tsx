@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Check, Download, ExternalLink, Ghost, Smartphone, Trash2, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
-import { AUTHOR_URL, formatDurationMs, GAME_URL } from '../game/shareCard';
+import { BookOpen, Check, Download, ExternalLink, Ghost, Heart, Smartphone, Trash2, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
+import { AUTHOR_URL, formatDurationMs, GAME_URL, OVERVIEW_URL } from '../game/shareCard';
 import { THEME_OPTIONS } from '../game/themes';
 import type { HudSnapshot, ThemeId } from '../game/types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -13,6 +13,8 @@ interface SettingsModalProps {
   onSetTouchMode: (mode: boolean | null) => void;
   onToggleGhost: () => void;
   onClearGhosts: () => void;
+  onOpenOverview: () => void;
+  onOpenGiveNow: () => void;
 }
 
 export function SettingsModal({
@@ -23,6 +25,8 @@ export function SettingsModal({
   onSetTouchMode,
   onToggleGhost,
   onClearGhosts,
+  onOpenOverview,
+  onOpenGiveNow,
 }: SettingsModalProps) {
   const pal = snap.palette;
   const isDark = snap.theme === 'black';
@@ -394,7 +398,7 @@ export function SettingsModal({
                 <ExternalLink className="h-3 w-3" />
               </a>
               <span className="text-[11px] opacity-80" style={{ color: ink }}>
-                Direct game page:
+                Play link:
               </span>
               <a
                 href={GAME_URL}
@@ -403,9 +407,51 @@ export function SettingsModal({
                 className="inline-flex items-center gap-1 underline underline-offset-2"
                 style={{ color: isDark ? '#F2C94C' : pal.tile }}
               >
-                awaizazam0.github.io/games/try-to-win
+                awaizazam0.github.io/try-to-win
                 <ExternalLink className="h-3 w-3" />
               </a>
+              <span className="mt-1 text-[11px] opacity-80" style={{ color: ink }}>
+                Overview page:
+              </span>
+              <a
+                href={OVERVIEW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 underline underline-offset-2"
+                style={{ color: isDark ? '#F2C94C' : pal.tile }}
+              >
+                awaizazam0.github.io/try-to-win/overview
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onOpenOverview}
+                className="font-pixel flex cursor-pointer items-center justify-center gap-1.5 py-2 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+                style={{
+                  backgroundColor: cardBg,
+                  color: ink,
+                  border: `2.5px solid ${borderCol}`,
+                }}
+              >
+                <BookOpen className="h-3.5 w-3.5" strokeWidth={2.5} />
+                Overview
+              </button>
+              <button
+                type="button"
+                onClick={onOpenGiveNow}
+                className="font-pixel flex cursor-pointer items-center justify-center gap-1.5 py-2 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+                style={{
+                  backgroundColor: isDark ? '#F2C94C' : pal.tile,
+                  color: isDark ? '#121418' : '#FFFFFF',
+                  border: `2.5px solid ${borderCol}`,
+                }}
+              >
+                <Heart className="h-3.5 w-3.5" strokeWidth={2.5} />
+                Give Now
+              </button>
             </div>
           </section>
         </div>

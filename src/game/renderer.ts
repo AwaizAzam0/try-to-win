@@ -1,6 +1,9 @@
 import type { GhostSample } from './ghost';
+import { CLEAR_ADVANCE_DELAY } from './physics';
 import { getFloatingTextStyle, type FloatingText } from './trollText';
 import { WORLD_H, WORLD_W, type DoorState, type GamePhase, type LevelRuntime, type Palette, type Particle, type PlayerState, type SawState, type SpikeState, type TileState } from './types';
+
+const FLOATING_TEXT_WIDTH_CACHE = new Map<string, number>();
 
 export interface RenderTransform {
   scale: number;
@@ -52,13 +55,7 @@ export function renderGame(
   ctx.translate(tr.offsetX + shakeX * tr.scale, tr.offsetY + shakeY * tr.scale);
   ctx.scale(tr.scale, tr.scale);
 
-  // 1. Subtle world border frame on very wide/tall viewports (matches tile dark tone)
-  if (tr.offsetY > 8 || tr.offsetX > 8) {
-    ctx.fillStyle = pal.bg;
-    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-  }
-
-  // 2. Decorative level-back pattern (very subtle architectural framing lines)
+  // 1. Decorative level-back pattern (very subtle architectural framing lines)
   drawSubtleBackdrop(ctx, pal.tile, phase === 'title');
 
   // 2b. Distant Hill Climb-style sunrise & layered hills behind Level 100 (The Summit)
@@ -160,7 +157,6 @@ export function renderGame(
 }
 
 function drawSubtleBackdrop(ctx: CanvasRenderingContext2D, tileColor: string, isTitle: boolean): void {
-  ctx.save();
   ctx.globalAlpha = isTitle ? 0.05 : 0.035;
   ctx.fillStyle = tileColor;
   // Crisp minimalist architectural grid ticks for subtle depth without visual clutter
@@ -170,7 +166,7 @@ function drawSubtleBackdrop(ctx: CanvasRenderingContext2D, tileColor: string, is
       ctx.fillRect(x, y, 2, 2);
     }
   }
-  ctx.restore();
+  ctx.globalAlpha = 1;
 }
 
 function drawTile(
@@ -393,7 +389,7 @@ function drawPlayer(
 
   // Slight shrink when swallowed into the exit door
   if (p.cleared) {
-    const s = Math.max(0.1, p.clearTimer / 0.38);
+    const s = Math.max(0.1, p.clearTimer / CLEAR_ADVANCE_DELAY);
     ctx.scale(s, s);
   }
 
@@ -648,7 +644,14 @@ function drawFloatingTexts(ctx: CanvasRenderingContext2D, list: FloatingText[], 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const textW = ctx.measureText(item.text).width;
+    let textW = FLOATING_TEXT_WIDTH_CACHE.get(item.text);
+    if (textW === undefined) {
+      textW = ctx.measureText(item.text).width;
+      if (FLOATING_TEXT_WIDTH_CACHE.size > 120) {
+        FLOATING_TEXT_WIDTH_CACHE.clear();
+      }
+      FLOATING_TEXT_WIDTH_CACHE.set(item.text, textW);
+    }
     const padX = 10;
     const boxW = Math.round(textW + padX * 2);
     const boxH = 26;

@@ -1,7 +1,10 @@
 import type { ThemeId } from './types';
 
-export const GAME_URL = 'https://awaizazam0.github.io/games/try-to-win';
+export const GAME_URL = 'https://awaizazam0.github.io/try-to-win';
+export const OVERVIEW_URL = 'https://awaizazam0.github.io/try-to-win/overview';
 export const AUTHOR_URL = 'https://awaizazam0.github.io';
+export const AUTHOR_HANDLE = 'awaizazam0';
+export const AUTHOR_USERNAME = '@awaizazam0';
 
 export function formatDurationMs(ms: number): string {
   const totalSec = Math.floor(Math.max(0, ms) / 1000);
@@ -234,7 +237,7 @@ export function generateVictoryCardDataUrl(params: {
   // Clean bottom credit line
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '600 16px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('Developed by Awaiz Azam  ·  awaizazam0.github.io/games/try-to-win', 600, 608);
+  ctx.fillText('Developed by Awaiz Azam  ·  awaizazam0.github.io/try-to-win', 600, 608);
 
   return canvas.toDataURL('image/png');
 }

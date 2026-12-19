@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Palette } from '../game/types';
 
 interface TouchControlsProps {
@@ -19,6 +19,25 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
   const movePadRef = useRef<HTMLDivElement | null>(null);
   const movePointerId = useRef<number | null>(null);
   const jumpPointerId = useRef<number | null>(null);
+  const activeMoveRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const activeJumpRef = useRef(false);
+  const moveCbRef = useRef(onMoveChange);
+  const jumpCbRef = useRef(onJumpChange);
+  moveCbRef.current = onMoveChange;
+  jumpCbRef.current = onJumpChange;
+
+  useEffect(() => {
+    return () => {
+      if (activeMoveRef.current.left || activeMoveRef.current.right) {
+        activeMoveRef.current = { left: false, right: false };
+        moveCbRef.current(false, false);
+      }
+      if (activeJumpRef.current) {
+        activeJumpRef.current = false;
+        jumpCbRef.current(false);
+      }
+    };
+  }, []);
 
   const updateMoveFromClientX = (clientX: number) => {
     const el = movePadRef.current;
@@ -27,6 +46,10 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
     const mid = rect.left + rect.width / 2;
     const isLeft = clientX < mid;
     const isRight = clientX >= mid;
+    if (activeMoveRef.current.left === isLeft && activeMoveRef.current.right === isRight) {
+      return;
+    }
+    activeMoveRef.current = { left: isLeft, right: isRight };
     setLeftActive(isLeft);
     setRightActive(isRight);
     onMoveChange(isLeft, isRight);
@@ -35,7 +58,11 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
   const handleMovePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     movePointerId.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on unsupported synthetic events
+    }
     updateMoveFromClientX(e.clientX);
   };
 
@@ -48,24 +75,37 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
   const handleMovePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (movePointerId.current !== e.pointerId) return;
     movePointerId.current = null;
-    setLeftActive(false);
-    setRightActive(false);
-    onMoveChange(false, false);
+    if (activeMoveRef.current.left || activeMoveRef.current.right) {
+      activeMoveRef.current = { left: false, right: false };
+      setLeftActive(false);
+      setRightActive(false);
+      onMoveChange(false, false);
+    }
   };
 
   const handleJumpPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     jumpPointerId.current = e.pointerId;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setJumpActive(true);
-    onJumpChange(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on unsupported synthetic events
+    }
+    if (!activeJumpRef.current) {
+      activeJumpRef.current = true;
+      setJumpActive(true);
+      onJumpChange(true);
+    }
   };
 
   const handleJumpPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (jumpPointerId.current !== e.pointerId) return;
     jumpPointerId.current = null;
-    setJumpActive(false);
-    onJumpChange(false);
+    if (activeJumpRef.current) {
+      activeJumpRef.current = false;
+      setJumpActive(false);
+      onJumpChange(false);
+    }
   };
 
   const strokeColor = palette.buttonStroke;
@@ -83,6 +123,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
         onPointerMove={handleMovePointerMove}
         onPointerUp={handleMovePointerUp}
         onPointerCancel={handleMovePointerUp}
+        onLostPointerCapture={handleMovePointerUp}
         className="touch-btn pointer-events-auto flex items-center gap-3"
         aria-label="Move controls"
       >
@@ -145,6 +186,7 @@ export function TouchControls({ palette, onMoveChange, onJumpChange }: TouchCont
         onPointerDown={handleJumpPointerDown}
         onPointerUp={handleJumpPointerUp}
         onPointerCancel={handleJumpPointerUp}
+        onLostPointerCapture={handleJumpPointerUp}
         onClick={(e) => e.preventDefault()}
         className="touch-btn pointer-events-auto flex h-16 w-20 items-center justify-center transition-transform duration-75 sm:h-20 sm:w-24"
         style={{

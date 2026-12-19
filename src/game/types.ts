@@ -118,6 +118,9 @@ export interface SpikeState extends SpikeDef {
   popProgress: number; // 0 = retracted, 1 = fully out
   popping: boolean;
   delay: number;
+  targetX?: number;
+  targetY?: number;
+  moveSpeed: number;
 }
 
 export interface ButtonDef extends Rect {
@@ -152,6 +155,7 @@ export type TriggerAction =
   | { type: 'moveTile'; id: string; toX: number; toY: number; speed?: number; delay?: number }
   | { type: 'popSpike'; id: string; delay?: number }
   | { type: 'hideSpike'; id: string; delay?: number }
+  | { type: 'moveSpike'; id: string; toX: number; toY: number; speed?: number; delay?: number }
   | { type: 'showSaw'; id: string; delay?: number }
   | { type: 'hideSaw'; id: string; delay?: number }
   | { type: 'moveSaw'; id: string; toX: number; toY: number; speed?: number; delay?: number }

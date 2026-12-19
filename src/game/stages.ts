@@ -89,6 +89,13 @@ export function buildLevelStage(base: LevelDef, stageIdx: number): LevelDef {
         delay: a.delay !== undefined ? Number(Math.max(0.04, a.delay * delayMul).toFixed(2)) : undefined,
       };
     }
+    if (a.type === 'moveSpike') {
+      return {
+        ...a,
+        speed: a.speed ? Math.round(a.speed * speedMul) : undefined,
+        delay: a.delay !== undefined ? Number(Math.max(0.02, a.delay * delayMul).toFixed(2)) : undefined,
+      };
+    }
     if (a.type === 'dropTile' || a.type === 'moveTile' || a.type === 'popSpike') {
       return {
         ...a,
@@ -115,40 +122,56 @@ export function buildLevelStage(base: LevelDef, stageIdx: number): LevelDef {
     actions: tr.actions.map(scaleAction),
   }));
 
-  // Helper to ensure an added ambient hazard stays well clear of spawn & exit doors
-  const isSafeFromSpawnAndDoors = (cx: number, cy: number, pad = 95): boolean => {
+  // Helper to ensure an added ambient hazard stays well clear of spawn, doors, tiles & saws
+  const isSafeAirspace = (cx: number, cy: number, radius: number, pad = 95): boolean => {
     const dSpawn = Math.hypot(cx - (base.spawn.x + 8), cy - (base.spawn.y + 13));
     if (dSpawn < pad) return false;
     for (const d of base.doors) {
       const dd = Math.hypot(cx - (d.x + d.w / 2), cy - (d.y + d.h / 2));
       if (dd < pad) return false;
     }
+    const clearance = radius + 24;
+    for (const t of base.tiles) {
+      if (t.kind === 'hidden') continue;
+      if (
+        cx + clearance > t.x &&
+        cx - clearance < t.x + t.w &&
+        cy + clearance > t.y &&
+        cy - clearance < t.y + t.h
+      ) {
+        return false;
+      }
+    }
+    for (const sw of base.saws) {
+      if (Math.hypot(cx - sw.x, cy - sw.y) < radius + sw.r + 36) return false;
+    }
     return true;
   };
 
-  // Add an extra overhead patrolling micro-saw on Stage 2 and Stage 3 (when clear of spawn/doors)
+  // Add an extra overhead patrolling micro-saw on Stage 2 and Stage 3 (when airspace is open)
   const extraSawX = 360 + ((base.index * 37) % 140);
   const extraSawY = s === 1 ? 84 : 76;
-  if (isSafeFromSpawnAndDoors(extraSawX, extraSawY, 105) && saws.length < 14) {
+  const extraSawR = s === 1 ? 14 : 16;
+  if (isSafeAirspace(extraSawX, extraSawY, extraSawR, 105) && saws.length < 14) {
     saws.push({
       id: `stg-saw-${s}`,
       x: extraSawX,
       y: extraSawY,
-      r: s === 1 ? 14 : 16,
+      r: extraSawR,
       patrol: {
         dx: s === 1 ? 75 : 110,
         dy: s === 1 ? 12 : 24,
         speed: s === 1 ? 2.4 : 3.4,
       },
-      spinSpeed: (s === 1 ? 10 : -13),
+      spinSpeed: s === 1 ? 10 : -13,
     });
   }
 
-  // On Stage 3, add a second low-threat sneaky hovering air spike far from spawn/doors
+  // On Stage 3, add a second low-threat sneaky hovering air spike far from spawn/doors/tiles
   if (s === 2) {
     const airX = 280 + ((base.index * 53) % 210);
     const airY = 148;
-    if (isSafeFromSpawnAndDoors(airX + 18, airY + 8, 110)) {
+    if (isSafeAirspace(airX + 16, airY + 8, 22, 110)) {
       spikes.push({
         id: 'stg-air-sp',
         x: airX,

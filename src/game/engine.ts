@@ -16,7 +16,7 @@ import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
 import { countTotalStars, loadSave, persistSave } from './storage';
 import { applyTheme } from './themes';
 import { pickTrollQuip, spawnFloatingText, updateFloatingTexts, type FloatingText } from './trollText';
-import type { GamePhase, HudSnapshot, InputState, LevelRuntime, Particle, SaveData, ThemeId } from './types';
+import type { GamePhase, HudSnapshot, InputState, LevelRuntime, Palette, Particle, SaveData, ThemeId } from './types';
 
 export type SnapshotListener = (snap: HudSnapshot) => void;
 
@@ -29,6 +29,7 @@ export class GameEngine {
   private phase: GamePhase = 'title';
   private levelsOpen = false;
   private settingsOpen = false;
+  private externalModalOpen = false;
   private levelIndex = 0;
   private stageIndex = 0;
   private runtime: LevelRuntime;
@@ -57,6 +58,19 @@ export class GameEngine {
   private viewH = 720;
   private destroyed = false;
 
+  // Cached derived values to avoid redundant allocations per frame / HUD tick
+  private cachedPaletteLevel = -1;
+  private cachedPaletteTheme: ThemeId | null = null;
+  private cachedPalette: Palette = LEVELS[0].palette;
+  private cachedTotalStars = 0;
+  private cachedGhostCount = 0;
+
+  // Deferred persistence timers so death/clear bursts never hitch frames
+  private saveFlushTimer: number | null = null;
+  private ghostFlushTimer: number | null = null;
+  private saveDirty = false;
+  private ghostDirty = false;
+
   // Input tracking
   private heldKeys = new Set<string>();
   private jumpQueued = false;
@@ -72,7 +86,7 @@ export class GameEngine {
     initialStage = 0
   ) {
     this.canvas = canvas;
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
     if (!context) {
       throw new Error('Could not initialize 2D canvas context.');
     }
@@ -80,6 +94,8 @@ export class GameEngine {
     this.onSnapshot = onSnapshot;
     this.save = loadSave();
     this.ghostStore = loadGhosts();
+    this.refreshStarCount();
+    this.refreshGhostCount();
     this.sfx.setMuted(this.save.muted);
 
     this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, initialLevel));
@@ -98,8 +114,7 @@ export class GameEngine {
       this.emitSnapshot(true);
     }
 
-    this.lastTs = performance.now();
-    this.rafId = requestAnimationFrame(this.loop);
+    this.resumeLoopIfActive();
   }
 
   private setPhase(phase: GamePhase): void {
@@ -119,18 +134,30 @@ export class GameEngine {
     const w = Math.max(240, Math.round(rect.width));
     const h = Math.max(240, Math.round(rect.height));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const backingW = Math.round(w * dpr);
+    const backingH = Math.round(h * dpr);
+
+    if (this.viewW === w && this.viewH === h && this.canvas.width === backingW && this.canvas.height === backingH) {
+      return;
+    }
 
     this.viewW = w;
     this.viewH = h;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    if (this.canvas.width !== backingW) this.canvas.width = backingW;
+    if (this.canvas.height !== backingH) this.canvas.height = backingH;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (this.rafId === null) {
+      this.renderCurrentFrame();
+    }
   };
 
   private bindEvents(): void {
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.clearHeldInputs);
+    window.addEventListener('pagehide', this.flushPendingPersistence);
+    window.addEventListener('beforeunload', this.flushPendingPersistence);
     document.addEventListener('visibilitychange', this.handleVisibility);
 
     if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
@@ -143,19 +170,36 @@ export class GameEngine {
 
   destroy(): void {
     this.destroyed = true;
-    if (this.rafId !== null) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    this.pauseLoop();
+    this.flushPendingPersistence();
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.clearHeldInputs);
+    window.removeEventListener('pagehide', this.flushPendingPersistence);
+    window.removeEventListener('beforeunload', this.flushPendingPersistence);
     document.removeEventListener('visibilitychange', this.handleVisibility);
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
     } else {
       window.removeEventListener('resize', this.syncResize);
+    }
+  }
+
+  private pauseLoop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private resumeLoopIfActive(): void {
+    if (this.destroyed || this.externalModalOpen || (typeof document !== 'undefined' && document.hidden)) {
+      return;
+    }
+    if (this.rafId === null) {
+      this.lastTs = performance.now();
+      this.rafId = requestAnimationFrame(this.loop);
     }
   }
 
@@ -170,10 +214,22 @@ export class GameEngine {
   private handleVisibility = (): void => {
     if (document.hidden) {
       this.clearHeldInputs();
+      this.flushPendingPersistence();
+      this.pauseLoop();
+    } else {
+      this.resumeLoopIfActive();
     }
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (
+      this.externalModalOpen ||
+      (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable))
+    ) {
+      return;
+    }
+
     const code = e.code;
     this.sfx.unlock();
 
@@ -218,7 +274,7 @@ export class GameEngine {
       return;
     }
 
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' && !this.levelsOpen && !this.settingsOpen) {
       if (code === 'KeyR') {
         this.restartLevel();
         return;
@@ -243,6 +299,17 @@ export class GameEngine {
   };
 
   // --- Public UI Actions ---
+
+  setExternalModalOpen(open: boolean): void {
+    this.externalModalOpen = open;
+    if (open) {
+      this.clearHeldInputs();
+      this.flushPendingPersistence();
+      this.pauseLoop();
+    } else {
+      this.resumeLoopIfActive();
+    }
+  }
 
   start(levelIdx?: number, unlockAudio = true, stageIdx = 0): void {
     if (unlockAudio) {
@@ -402,10 +469,82 @@ export class GameEngine {
     this.sfx.playUiClick();
     this.ghostStore = {};
     this.activeGhost = null;
-    persistGhosts(this.ghostStore);
+    this.refreshGhostCount();
+    this.schedulePersistGhosts(true);
     this.syncGhostDataset();
     this.emitSnapshot(true);
   }
+
+  private refreshStarCount(): void {
+    this.cachedTotalStars = countTotalStars(this.save.levelStars);
+  }
+
+  private refreshGhostCount(): void {
+    this.cachedGhostCount = Object.keys(this.ghostStore).length;
+  }
+
+  private schedulePersistSave(immediate = false): void {
+    this.saveDirty = true;
+    if (immediate) {
+      if (this.saveFlushTimer !== null) {
+        window.clearTimeout(this.saveFlushTimer);
+        this.saveFlushTimer = null;
+      }
+      this.saveDirty = false;
+      persistSave(this.save);
+      return;
+    }
+    if (this.saveFlushTimer === null && typeof window !== 'undefined') {
+      this.saveFlushTimer = window.setTimeout(() => {
+        this.saveFlushTimer = null;
+        if (this.saveDirty) {
+          this.saveDirty = false;
+          persistSave(this.save);
+        }
+      }, 90);
+    }
+  }
+
+  private schedulePersistGhosts(immediate = false): void {
+    this.ghostDirty = true;
+    if (immediate) {
+      if (this.ghostFlushTimer !== null) {
+        window.clearTimeout(this.ghostFlushTimer);
+        this.ghostFlushTimer = null;
+      }
+      this.ghostDirty = false;
+      persistGhosts(this.ghostStore);
+      return;
+    }
+    if (this.ghostFlushTimer === null && typeof window !== 'undefined') {
+      this.ghostFlushTimer = window.setTimeout(() => {
+        this.ghostFlushTimer = null;
+        if (this.ghostDirty) {
+          this.ghostDirty = false;
+          persistGhosts(this.ghostStore);
+        }
+      }, 120);
+    }
+  }
+
+  private flushPendingPersistence = (): void => {
+    if (this.saveFlushTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.saveFlushTimer);
+      this.saveFlushTimer = null;
+    }
+    if (this.ghostFlushTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.ghostFlushTimer);
+      this.ghostFlushTimer = null;
+    }
+    if (this.saveDirty) {
+      this.saveDirty = false;
+      persistSave(this.save);
+    }
+    if (this.ghostDirty) {
+      this.ghostDirty = false;
+      persistGhosts(this.ghostStore);
+    }
+  };
 
   private resetGhostForStage(): void {
     const key = makeStageKey(this.levelIndex, this.stageIndex);
@@ -431,7 +570,8 @@ export class GameEngine {
     if (isBetterGhost(candidate, existing)) {
       this.ghostStore[key] = candidate;
       this.activeGhost = candidate;
-      persistGhosts(this.ghostStore);
+      this.refreshGhostCount();
+      this.schedulePersistGhosts();
       this.syncGhostDataset();
     }
   }
@@ -444,8 +584,13 @@ export class GameEngine {
     ds.ghostMs = String(this.activeGhost?.durationMs ?? 0);
   }
 
-  private currentPalette() {
-    return applyTheme(LEVELS[this.levelIndex].palette, this.save.theme);
+  private currentPalette(): Palette {
+    if (this.cachedPaletteLevel !== this.levelIndex || this.cachedPaletteTheme !== this.save.theme) {
+      this.cachedPaletteLevel = this.levelIndex;
+      this.cachedPaletteTheme = this.save.theme;
+      this.cachedPalette = applyTheme(LEVELS[this.levelIndex].palette, this.save.theme);
+    }
+    return this.cachedPalette;
   }
 
   // Virtual touch controls API (called by TouchControls.tsx)
@@ -546,11 +691,11 @@ export class GameEngine {
         case 'death': {
           this.finalizeGhost(false);
           this.sfx.playDeath(ev.cause);
-          this.hitstopTimer = 0.045;
+          this.hitstopTimer = 0.03;
           this.levelDeaths += 1;
           this.runDeaths += 1;
           this.save.totalDeaths += 1;
-          persistSave(this.save);
+          this.schedulePersistSave();
           const quip = pickTrollQuip(ev.cause, this.deathQuipCounter++, this.runtime.def.quips);
           spawnFloatingText(this.floatingTexts, quip, ev.x, ev.y, ev.cause, 1.75);
           this.canvas.dataset.lastTrollText = quip;
@@ -600,12 +745,13 @@ export class GameEngine {
     const prevStars = this.save.levelStars[idx] ?? 0;
     if (earnedStarsNow > prevStars) {
       this.save.levelStars[idx] = earnedStarsNow;
+      this.refreshStarCount();
       this.sfx.playStar(earnedStarsNow);
     }
 
     // Stages 1 & 2 advance INSIDE the same level (earning Star 1, then Star 2!)
     if (this.stageIndex + 1 < STAGES_PER_LEVEL) {
-      persistSave(this.save);
+      this.schedulePersistSave();
       this.stageIndex += 1;
       this.clearParticles();
       this.runtime = createLevelRuntime(buildLevelStage(LEVELS[idx], this.stageIndex), this.levelDeaths);
@@ -618,6 +764,7 @@ export class GameEngine {
 
     // Stage 3 cleared -> full 3/3 Stars for this level!
     this.save.levelStars[idx] = STAGES_PER_LEVEL;
+    this.refreshStarCount();
     if (!this.save.completedLevels.includes(idx)) {
       this.save.completedLevels.push(idx);
     }
@@ -645,7 +792,7 @@ export class GameEngine {
       if (this.save.bestTotalTimeMs === null || this.runTimeMs < this.save.bestTotalTimeMs) {
         this.save.bestTotalTimeMs = this.runTimeMs;
       }
-      persistSave(this.save);
+      this.schedulePersistSave(true);
       this.sfx.playVictory();
       this.clearHeldInputs();
       this.setPhase('victory');
@@ -653,7 +800,7 @@ export class GameEngine {
       return;
     }
 
-    persistSave(this.save);
+    this.schedulePersistSave();
     this.levelIndex = idx + 1;
     this.stageIndex = 0;
     this.levelDeaths = 0;
@@ -665,8 +812,32 @@ export class GameEngine {
     this.emitSnapshot(true);
   }
 
+  private renderCurrentFrame(): void {
+    const ghostSample =
+      this.save.ghostEnabled && this.phase !== 'title'
+        ? sampleGhostFrame(this.activeGhost, this.runtime.elapsed)
+        : null;
+
+    renderGame(
+      this.ctx,
+      this.viewW,
+      this.viewH,
+      this.runtime,
+      this.particles,
+      this.phase,
+      this.totalTimeSec,
+      this.isPortraitLayout(),
+      this.currentPalette(),
+      ghostSample,
+      this.floatingTexts
+    );
+  }
+
   private loop = (ts: number): void => {
-    if (this.destroyed) return;
+    if (this.destroyed || this.externalModalOpen || (typeof document !== 'undefined' && document.hidden)) {
+      this.rafId = null;
+      return;
+    }
     const rawDt = Math.max(0, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
     const dt = Math.min(rawDt, 0.05);
@@ -707,25 +878,7 @@ export class GameEngine {
       updateFloatingTexts(this.floatingTexts, dt * 0.35);
     }
 
-    const ghostSample =
-      this.save.ghostEnabled && this.phase !== 'title'
-        ? sampleGhostFrame(this.activeGhost, this.runtime.elapsed)
-        : null;
-
-    renderGame(
-      this.ctx,
-      this.viewW,
-      this.viewH,
-      this.runtime,
-      this.particles,
-      this.phase,
-      this.totalTimeSec,
-      this.isPortraitLayout(),
-      this.currentPalette(),
-      ghostSample,
-      this.floatingTexts
-    );
-
+    this.renderCurrentFrame();
     this.rafId = requestAnimationFrame(this.loop);
   };
 
@@ -746,12 +899,12 @@ export class GameEngine {
       runTimeMs: this.runTimeMs,
       bestTotalTimeMs: this.save.bestTotalTimeMs,
       finishes: this.save.finishes,
-      history: [...this.save.history],
+      history: this.save.history,
       highestUnlocked: this.save.highestUnlocked,
-      completedLevels: [...this.save.completedLevels],
-      bestDeaths: { ...this.save.bestDeaths },
-      levelStars: { ...this.save.levelStars },
-      totalStars: countTotalStars(this.save.levelStars),
+      completedLevels: this.save.completedLevels,
+      bestDeaths: this.save.bestDeaths,
+      levelStars: this.save.levelStars,
+      totalStars: this.cachedTotalStars,
       maxStars: LEVELS.length * STAGES_PER_LEVEL,
       muted: this.save.muted,
       theme: this.save.theme,
@@ -759,7 +912,7 @@ export class GameEngine {
       hasGhost: this.activeGhost !== null,
       ghostCompleted: Boolean(this.activeGhost?.completed),
       ghostDurationMs: this.activeGhost?.durationMs ?? null,
-      ghostCount: Object.keys(this.ghostStore).length,
+      ghostCount: this.cachedGhostCount,
       palette: this.currentPalette(),
       quipText: this.runtime.quipText,
       showTouchControls: this.save.showTouchControls,

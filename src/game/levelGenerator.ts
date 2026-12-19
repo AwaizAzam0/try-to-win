@@ -138,6 +138,7 @@ const ARCHETYPE_NAMES = [
   ['Sky Fall', 'Inverted Dread', 'Ceiling Sprint', 'Wrong Gravity', 'Flip Chaos'],
   ['Giant Pulse', 'Blade Expand', 'Tiny Window', 'Crusher Saw', 'Shrink Trap'],
   ['Devil Trial', 'Final Gambit', 'Mindbreaker', 'Unfair Rush', 'Zero Chance'],
+  ['Devil Pit', 'Spike Shaft', 'Low Ceiling', 'Trap Corridor', 'No Escape'],
 ];
 
 const BRUTAL_QUIPS = [
@@ -163,10 +164,10 @@ function seeded(index: number, salt: number): number {
  */
 export function buildGeneratedLevel(index: number): LevelDef {
   const diff = Math.min(1, (index - 2) / 95); // 0..1 escalating brutality
-  const archetype = index % 6;
-  const pal = PALETTES[(index + Math.floor(index / 6)) % PALETTES.length];
+  const archetype = index % 7;
+  const pal = PALETTES[(index + Math.floor(index / 7)) % PALETTES.length];
   const names = ARCHETYPE_NAMES[archetype];
-  const name = `${names[Math.floor(index / 6) % names.length]} ${index + 1}`;
+  const name = `${names[Math.floor(index / 7) % names.length]} ${index + 1}`;
 
   // Scaling knobs (brutal from Level 3 onward!)
   const sawSpeed = Math.round(310 + diff * 210);
@@ -475,6 +476,81 @@ export function buildGeneratedLevel(index: number): LevelDef {
             { type: 'moveTile', id: 'ex-ldg', toX: 632, toY: 268, speed: 500 },
             { type: 'showSaw', id: 'ch-s' },
             { type: 'moveSaw', id: 'ch-s', toX: 350, toY: 266, speed: sawSpeed * 0.72, delay: 0.1 },
+          ],
+        },
+      ],
+    };
+  }
+
+  if (archetype === 6) {
+    // Video 1 & 2 Hybrid: Low Ceiling Spikes + Pitfall Falling Spikes + Saw Floor + Pop-Up Block!
+    const pitOffset = Math.round(seeded(index, 7) * 32);
+    const pitX = 286 + pitOffset;
+    return {
+      index,
+      name,
+      subtitle: 'Watch the ceiling and every step.',
+      difficultyLabel: 'BRUTAL',
+      palette: pal,
+      spawn: { x: 70, y: 294 },
+      spawnArrow: 'right',
+      quips: BRUTAL_QUIPS,
+      tiles: [
+        { id: 'w-l', x: 0, y: 0, w: 40, h: 450 },
+        { id: 'w-r', x: 760, y: 0, w: 40, h: 450 },
+        { id: 'ceil', x: 40, y: 0, w: 720, h: 176 },
+        { id: 'fl-1', x: 40, y: 320, w: pitX - 40, h: 130 },
+        { id: 'fl-pit', x: pitX, y: 320, w: 54, h: 130 },
+        { id: 'fl-pit-bot', x: pitX, y: 422, w: 54, h: 28 },
+        { id: 'fl-mid', x: pitX + 54, y: 320, w: 124, h: 130 },
+        { id: 'fl-saw-pit', x: pitX + 178, y: 320, w: 112, h: 130 },
+        { id: 'fl-end', x: pitX + 290, y: 320, w: 760 - (pitX + 290), h: 130 },
+        { id: 'pop-blk', x: pitX + 178, y: 326, w: 84, h: 36, kind: 'hidden' },
+      ],
+      saws: [
+        { id: 'sp-saw-1', x: pitX + 214, y: 344, r: 21, hidden: true, spinSpeed: 10 + diff * 3 },
+        { id: 'sp-saw-2', x: pitX + 266, y: 344, r: 21, hidden: true, spinSpeed: -10 - diff * 3 },
+      ],
+      spikes: [
+        { id: 'c-sp1', x: 160, y: 176, w: 92, h: 22, dir: 'down', hidden: true },
+        { id: 'pit-drp', x: pitX + 7, y: 176, w: 40, h: 22, dir: 'down', hidden: true },
+        { id: 'end-sp', x: pitX + 300, y: 302, w: 56, h: 18, dir: 'up', hidden: true },
+      ],
+      doors: [{ id: 'exit', x: 702, y: 278, w: 32, h: 42 }],
+      triggers: [
+        {
+          id: 'tr-v-ceil',
+          zone: { x: 130, y: 180, w: 54, h: 145 },
+          actions: [
+            { type: 'popSpike', id: 'c-sp1', delay: 0.04 },
+            { type: 'hideTile', id: 'fl-pit', delay: 0.06 },
+            { type: 'popSpike', id: 'pit-drp', delay: 0.1 },
+          ],
+        },
+        {
+          id: 'tr-v-crush',
+          zone: { x: pitX - 2, y: 328, w: 58, h: 95 },
+          actions: [
+            { type: 'moveSpike', id: 'pit-drp', toX: pitX + 7, toY: 400, speed: sawSpeed, delay: 0.28 },
+          ],
+        },
+        {
+          id: 'tr-v-pop',
+          zone: { x: pitX + 86, y: 200, w: 68, h: 125 },
+          actions: [
+            { type: 'showTile', id: 'pop-blk' },
+            { type: 'moveTile', id: 'pop-blk', toX: pitX + 178, toY: 266, speed: 540 },
+            { type: 'dropTile', id: 'fl-saw-pit', delay: 0.06 },
+            { type: 'showSaw', id: 'sp-saw-1', delay: 0.12 },
+            { type: 'showSaw', id: 'sp-saw-2', delay: 0.12 },
+          ],
+        },
+        {
+          id: 'tr-v-end',
+          zone: { x: pitX + 186, y: 185, w: 72, h: 90 },
+          actions: [
+            { type: 'dropTile', id: 'pop-blk', delay: 0.26 },
+            { type: 'popSpike', id: 'end-sp', delay: 0.05 },
           ],
         },
       ],

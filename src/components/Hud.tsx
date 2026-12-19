@@ -158,6 +158,7 @@ export function Hud({
             </span>
             <span aria-hidden="true">·</span>
             <span
+              title={snap.hardnessTitle}
               style={{
                 color:
                   snap.levelDifficulty === 'BRUTAL'
@@ -169,8 +170,14 @@ export function Hud({
                       : pal.tile,
               }}
             >
-              {diffText}
+              {snap.hardnessPct}% {diffText}
             </span>
+            {snap.invertedActive && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span style={{ color: '#DC2626' }}>⇄ INV</span>
+              </>
+            )}
             <span aria-hidden="true" className="hidden sm:inline">·</span>
             <span className="hidden sm:inline">
               {snap.levelDeaths} {snap.levelDeaths === 1 ? 'DEATH' : 'DEATHS'}

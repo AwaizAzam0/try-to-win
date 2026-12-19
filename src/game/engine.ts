@@ -13,6 +13,7 @@ import { LEVELS } from './levels';
 import { createLevelRuntime, createParticlePool, spawnBurst, stepSimulation, updateParticles } from './physics';
 import { renderGame } from './renderer';
 import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
+import { getHardnessTier } from './hardnessTiers';
 import { countTotalStars, loadSave, persistSave } from './storage';
 import { applyTheme } from './themes';
 import { pickTrollQuip, spawnFloatingText, updateFloatingTexts, type FloatingText } from './trollText';
@@ -157,9 +158,15 @@ export class GameEngine {
     }
   };
 
+  private handleAudioUnlock = (): void => {
+    this.sfx.unlock();
+  };
+
   private bindEvents(): void {
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('pointerdown', this.handleAudioUnlock, { passive: true });
+    window.addEventListener('touchstart', this.handleAudioUnlock, { passive: true });
     window.addEventListener('blur', this.clearHeldInputs);
     window.addEventListener('pagehide', this.flushPendingPersistence);
     window.addEventListener('beforeunload', this.flushPendingPersistence);
@@ -177,8 +184,11 @@ export class GameEngine {
     this.destroyed = true;
     this.pauseLoop();
     this.flushPendingPersistence();
+    this.sfx.close();
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('pointerdown', this.handleAudioUnlock);
+    window.removeEventListener('touchstart', this.handleAudioUnlock);
     window.removeEventListener('blur', this.clearHeldInputs);
     window.removeEventListener('pagehide', this.flushPendingPersistence);
     window.removeEventListener('beforeunload', this.flushPendingPersistence);
@@ -891,6 +901,7 @@ export class GameEngine {
     if (!force && ts - this.lastHudPushTs < 200) return;
     this.lastHudPushTs = ts;
     const def = this.runtime.def;
+    const tier = getHardnessTier(this.levelIndex);
     this.onSnapshot({
       phase: this.phase,
       levelIndex: this.levelIndex,
@@ -899,6 +910,9 @@ export class GameEngine {
       stageCount: STAGES_PER_LEVEL,
       levelName: def.name,
       levelDifficulty: def.difficultyLabel ?? (this.levelIndex < 2 ? 'EASY' : 'BRUTAL'),
+      hardnessPct: tier.hardnessPct,
+      hardnessTitle: tier.title,
+      invertedActive: this.runtime.player.invertedPermanent || this.runtime.player.invertedTimer > 0,
       levelDeaths: this.levelDeaths,
       totalDeaths: this.save.totalDeaths,
       runTimeMs: this.runTimeMs,

@@ -55,6 +55,13 @@ export function renderGame(
   ctx.translate(tr.offsetX + shakeX * tr.scale, tr.offsetY + shakeY * tr.scale);
   ctx.scale(tr.scale, tr.scale);
 
+  // Apply smooth 180° room spin transform for Motion-Sickness Slaughter levels
+  if (Math.abs(rt.roomRotationDeg) > 0.1) {
+    ctx.translate(WORLD_W / 2, WORLD_H / 2);
+    ctx.rotate((rt.roomRotationDeg * Math.PI) / 180);
+    ctx.translate(-WORLD_W / 2, -WORLD_H / 2);
+  }
+
   // 1. Decorative level-back pattern (very subtle architectural framing lines)
   drawSubtleBackdrop(ctx, pal.tile, phase === 'title');
 
@@ -80,6 +87,12 @@ export function renderGame(
     drawSaw(ctx, s, pal.saw, pal.sawCore);
   }
 
+  // 4b. Draw teleporter portals
+  for (const pt of rt.portals) {
+    if (!pt.active) continue;
+    drawPortal(ctx, pt.x, pt.y, pt.w, pt.h, pt.color ?? '#7C3AED', timeSec);
+  }
+
   // 5. Draw doors
   for (const d of rt.doors) {
     if (!d.visible) continue;
@@ -95,10 +108,40 @@ export function renderGame(
     ctx.fillRect(Math.round(b.x - 4), Math.round(b.y + b.h - 2), Math.round(b.w + 8), 3);
   }
 
-  // 7. Draw solid / fake / falling tiles
+  // 6b. Draw booby-trapped launchpad springs
+  for (const sp of rt.springs) {
+    drawSpring(ctx, sp.x, sp.y, sp.w, sp.h, sp.color ?? '#DC2626', pal.tileDark, sp.anim);
+  }
+
+  // 6c. Draw rigged golden bait coins
+  for (const c of rt.coins) {
+    if (c.collected) continue;
+    drawBaitCoin(ctx, c.x, c.y, c.r, timeSec);
+  }
+
+  // 7. Draw solid / fake / ice / falling tiles
   for (const t of rt.tiles) {
     if (!t.visible) continue;
     drawTile(ctx, t, pal.tile, pal.tileDark, pal.tileAccent);
+  }
+
+  // 7b. Draw directional cannons & live projectiles
+  for (const cn of rt.cannons) {
+    drawCannon(ctx, cn.x, cn.y, cn.w, cn.h, cn.dirX, cn.dirY, cn.color ?? pal.tileDark);
+  }
+  for (const pr of rt.projectiles) {
+    if (!pr.active) continue;
+    ctx.save();
+    ctx.fillStyle = pr.color;
+    ctx.beginPath();
+    ctx.arc(Math.round(pr.x), Math.round(pr.y), pr.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    ctx.arc(Math.round(pr.x - pr.r * 0.28), Math.round(pr.y - pr.r * 0.28), Math.max(1.5, pr.r * 0.3), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // 8. Subtle spawn direction chevron during first moments of gameplay
@@ -110,6 +153,11 @@ export function renderGame(
   // 8b. Semi-transparent ghost run replay (rendered behind live player so player stays crisp)
   if (ghost && phase !== 'title') {
     drawGhost(ctx, ghost, pal);
+  }
+
+  // 8c. Evil shadow doppelgänger clone (mirror-image killer!)
+  if (rt.clone && phase !== 'title') {
+    drawShadowClone(ctx, rt.clone, timeSec);
   }
 
   // 9. Draw player character
@@ -138,6 +186,18 @@ export function renderGame(
   if (rt.flashTimer > 0) {
     ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.45, rt.flashTimer * 6)})`;
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+
+  // 11b. Glitch screen-tear horizontal slices for 500% apocalyptic moments
+  if (rt.glitchTimer > 0) {
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const bandY = Math.floor(((Math.sin(timeSec * 41 + i * 7.3) + 1) * 0.5) * WORLD_H);
+      const bandH = 4 + (i % 3) * 4;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(220,38,38,0.22)' : 'rgba(255,255,255,0.26)';
+      ctx.fillRect(0, bandY, WORLD_W, bandH);
+    }
+    ctx.restore();
   }
 
   ctx.restore();
@@ -206,7 +266,148 @@ function drawTile(
     }
     ctx.restore();
   }
+
+  // Crisp glossy frost sheen on slippery ice tiles
+  if (t.kind === 'ice') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(186, 230, 253, 0.58)';
+    ctx.fillRect(x, y, w, Math.min(8, h));
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 2;
+    for (let dx = 12; dx < w - 10; dx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(x + dx, y + Math.min(18, h - 2));
+      ctx.lineTo(x + dx + 10, y + 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
+
+function drawBaitCoin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, timeSec: number): void {
+  const bob = Math.sin(timeSec * 5.2) * 3;
+  const spinW = Math.max(0.32, Math.abs(Math.cos(timeSec * 3.8)));
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y + bob));
+  ctx.scale(spinW, 1);
+  ctx.fillStyle = '#D97706';
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FACC15';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#FEF9C3';
+  ctx.fillRect(-2, -r * 0.45, 4, r * 0.9);
+  ctx.restore();
+}
+
+function drawSpring(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  capColor: string,
+  dark: string,
+  anim: number
+): void {
+  const lift = anim * 8;
+  ctx.save();
+  // Coils
+  ctx.strokeStyle = dark;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 5, y + h);
+  ctx.lineTo(x + w - 5, y + h - (h * 0.45 + lift * 0.4));
+  ctx.lineTo(x + 5, y + h - (h * 0.75 + lift * 0.8));
+  ctx.stroke();
+  // Top launch cap
+  ctx.fillStyle = capColor;
+  ctx.fillRect(Math.round(x), Math.round(y - lift), Math.round(w), 6);
+  ctx.fillStyle = dark;
+  ctx.fillRect(Math.round(x), Math.round(y + h - 3), Math.round(w), 3);
+  ctx.restore();
+}
+
+function drawPortal(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+  timeSec: number
+): void {
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  const pulse = 1 + Math.sin(timeSec * 6) * 0.08;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(pulse, pulse);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, w * 0.46, h * 0.46, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.25;
+  ctx.fill();
+  ctx.globalAlpha = 0.9;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(w, h) * 0.24, timeSec * 4, timeSec * 4 + Math.PI * 1.4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCannon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  dirX: number,
+  dirY: number,
+  color: string
+): void {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  // Dark muzzle port indicating fire direction
+  ctx.fillStyle = '#0F0F12';
+  const mx = x + w / 2 + dirX * (w * 0.28) - 4;
+  const my = y + h / 2 + dirY * (h * 0.28) - 4;
+  ctx.fillRect(Math.round(mx), Math.round(my), 8, 8);
+  ctx.restore();
+}
+
+function drawShadowClone(
+  ctx: CanvasRenderingContext2D,
+  c: { x: number; y: number; w: number; h: number; facing: 1 | -1; grounded: boolean; walkDist: number },
+  timeSec: number
+): void {
+  const cx = c.x + c.w / 2;
+  const footY = c.y + c.h;
+  const flicker = 0.78 + Math.sin(timeSec * 14) * 0.14;
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(footY));
+  ctx.scale(c.facing, 1);
+  ctx.globalAlpha = flicker;
+  ctx.fillStyle = '#2B0A0A';
+  ctx.fillRect(-5, -19, 10, 11);
+  ctx.fillRect(-4, -9, 3, 9);
+  ctx.fillRect(1, -9, 3, 9);
+  ctx.fillRect(-4, -26, 8, 7);
+  // Glowing crimson eyes
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(0, -24, 2, 2);
+  ctx.fillRect(-3, -24, 2, 2);
+  ctx.restore();
+}
+
 
 function drawSaw(ctx: CanvasRenderingContext2D, s: SawState, color: string, coreColor: string): void {
   const cx = Math.round(s.x);
@@ -385,7 +586,8 @@ function drawPlayer(
 
   ctx.save();
   ctx.translate(Math.round(cx), Math.round(footY + idleBob));
-  ctx.scale(p.facing * p.scaleX, p.gravityDir * p.scaleY);
+  const sz = p.sizeScale || 1;
+  ctx.scale(p.facing * p.scaleX * sz, p.gravityDir * p.scaleY * sz);
 
   // Slight shrink when swallowed into the exit door
   if (p.cleared) {
@@ -438,6 +640,16 @@ function drawPlayer(
   ctx.fillRect(-4 + lean, -26, 8, 7);
 
   ctx.restore();
+
+  // Crisp ⇄ cue above head when controls are inverted
+  if (p.invertedPermanent || p.invertedTimer > 0) {
+    ctx.save();
+    ctx.font = '700 11px "Silkscreen", "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#DC2626';
+    ctx.fillText('⇄', Math.round(cx), Math.round(p.y - 8));
+    ctx.restore();
+  }
 }
 
 function drawGhost(ctx: CanvasRenderingContext2D, g: GhostSample, pal: Palette): void {

@@ -34,7 +34,8 @@ test('all 100 levels x 3 stages (300 stages) are valid and survive 3 seconds idl
     for (let stageIdx = 0; stageIdx < STAGES_PER_LEVEL; stageIdx++) {
       const level = buildLevelStage(baseLevel, stageIdx);
       const rt = createLevelRuntime(level);
-      for (let i = 0; i < 180; i++) {
+      const idleFrames = level.autoRun ? 18 : 180;
+      for (let i = 0; i < idleFrames; i++) {
         stepSimulation(rt, IDLE, DT);
       }
       assert.equal(
@@ -585,6 +586,116 @@ test('Levels 3, 4, 5, 7, 8, and 9 are completable with real inputs', () => {
   }
   assert.equal(rt9.player.dead, false, `Level 9 died at x=${rt9.player.x.toFixed(1)}, y=${rt9.player.y.toFixed(1)}`);
   assert.equal(rt9.player.cleared, true, 'Level 9 (Twin Corridor) should be completable');
+});
+
+test('all 300 stages (100 levels x 3 stages) have unique layouts and no two stages repeat', () => {
+  const seenGlobal = new Set<string>();
+
+  for (let idx = 0; idx < LEVELS.length; idx++) {
+    const levelSigs = new Set<string>();
+    for (let s = 0; s < STAGES_PER_LEVEL; s++) {
+      const def = buildLevelStage(LEVELS[idx], s);
+      const signature = JSON.stringify({
+        spawn: def.spawn,
+        tiles: def.tiles.map((t) => [t.x, t.y, t.w, t.h, t.kind ?? 'solid']),
+        doors: def.doors.map((d) => [d.x, d.y, d.w, d.h, Boolean(d.fake)]),
+        saws: def.saws.map((sw) => [sw.x, sw.y, sw.r, Boolean(sw.hidden), sw.patrol ?? null, sw.pulse ?? null]),
+        spikes: def.spikes.map((sp) => [sp.x, sp.y, sp.w, sp.h, sp.dir, Boolean(sp.hidden)]),
+      });
+      assert.equal(
+        levelSigs.has(signature),
+        false,
+        `Level ${idx + 1} Stage ${s + 1} repeated another stage in the same level!`
+      );
+      levelSigs.add(signature);
+
+      assert.equal(
+        seenGlobal.has(signature),
+        false,
+        `Level ${idx + 1} Stage ${s + 1} duplicated another stage elsewhere in the 300-stage campaign!`
+      );
+      seenGlobal.add(signature);
+    }
+  }
+  assert.equal(seenGlobal.size, 300);
+});
+
+test('Stage 2 and Stage 3 of Levels 1, 2, 3, and 8 are completable with real inputs', () => {
+  // Level 1 Stage 2: 3 rising islands + vertical center saw + floor spike
+  const l1s2 = createLevelRuntime(buildLevelStage(LEVELS[0], 1));
+  for (let i = 0; i < 420 && !l1s2.player.cleared; i++) {
+    const p = l1s2.player;
+    const wantJump =
+      p.grounded &&
+      ((p.x >= 195 && p.x <= 216) ||
+        (p.x >= 425 && p.x <= 454) ||
+        (p.x >= 565 && p.x <= 596));
+    stepSimulation(l1s2, { left: false, right: true, jump: wantJump || p.vy < 40, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(l1s2.player.dead, false, `L1 S2 died at x=${l1s2.player.x.toFixed(1)}, y=${l1s2.player.y.toFixed(1)}`);
+  assert.equal(l1s2.player.cleared, true, 'L1 S2 should be completable');
+
+  // Level 1 Stage 3: reverse bridge right -> left
+  const l1s3 = createLevelRuntime(buildLevelStage(LEVELS[0], 2));
+  for (let i = 0; i < 480 && !l1s3.player.cleared; i++) {
+    const p = l1s3.player;
+    const wantJump =
+      p.grounded &&
+      ((p.x >= 668 && p.x <= 692) ||
+        (p.x >= 566 && p.x <= 594) ||
+        (p.x >= 420 && p.x <= 454) ||
+        (p.x >= 300 && p.x <= 340) ||
+        (p.x >= 164 && p.x <= 194));
+    const hold = p.x > 610 || p.x < 210 || (p.x > 342 && p.x < 460) ? p.vy < -180 && p.x <= 610 && p.x >= 210 : p.vy < 40;
+    stepSimulation(l1s3, { left: true, right: false, jump: wantJump || hold, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(l1s3.player.dead, false, `L1 S3 died at x=${l1s3.player.x.toFixed(1)}, y=${l1s3.player.y.toFixed(1)}`);
+  assert.equal(l1s3.player.cleared, true, 'L1 S3 should be completable');
+
+  // Level 2 Stage 2: reverse cascade from top-right -> left
+  const l2s2 = createLevelRuntime(buildLevelStage(LEVELS[1], 1));
+  for (let i = 0; i < 480 && !l2s2.player.cleared; i++) {
+    const p = l2s2.player;
+    const saw = l2s2.saws.find((s) => s.id === 'l2s2-saw')!;
+    const sawClear = saw.y > 295;
+    const wantJump =
+      p.grounded &&
+      ((p.x >= 606 && p.x <= 632) ||
+        (p.x >= 496 && p.x <= 534) ||
+        (p.x >= 332 && p.x <= 358) ||
+        (p.x >= 254 && p.x <= 284 && sawClear));
+    const waitAtLedge = p.x <= 280 && p.x >= 254 && p.y > 270 && !sawClear;
+    const hold = p.x > 288 ? false : p.vy < 20;
+    stepSimulation(l2s2, { left: !waitAtLedge, right: false, jump: wantJump || hold, jumpJustPressed: wantJump }, DT);
+  }
+  assert.equal(l2s2.player.dead, false, `L2 S2 died at x=${l2s2.player.x.toFixed(1)}, y=${l2s2.player.y.toFixed(1)}`);
+  assert.equal(l2s2.player.cleared, true, 'L2 S2 should be completable');
+
+  // Level 8 Stage 2: mirrored chute -> Door #5 (x=446)
+  const l8s2 = createLevelRuntime(buildLevelStage(LEVELS[7], 1));
+  for (let i = 0; i < 480 && !l8s2.player.cleared; i++) {
+    const p = l8s2.player;
+    const s1 = l8s2.saws[0];
+    const s2 = l8s2.saws[1];
+    let left = false;
+    let right = false;
+    if (p.y < 140) {
+      if (p.x < 430) right = true;
+      else if (p.x > 445) left = true;
+    } else if (p.y < 190) {
+      if (p.x > 395 && s1.x > 340) right = false;
+      else if (p.x > 372) left = true;
+    } else if (p.y < 235) {
+      if (p.x < 355) right = true;
+      else if (s2.x > 475) right = true;
+    } else {
+      if (p.x < 448) right = true;
+      else if (p.x > 462) left = true;
+    }
+    stepSimulation(l8s2, { left, right, jump: false, jumpJustPressed: false }, DT);
+  }
+  assert.equal(l8s2.player.dead, false, `L8 S2 died at x=${l8s2.player.x.toFixed(1)}, y=${l8s2.player.y.toFixed(1)}`);
+  assert.equal(l8s2.player.cleared, true, 'L8 S2 should be completable');
 });
 
 

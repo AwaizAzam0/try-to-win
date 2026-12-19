@@ -19,6 +19,8 @@ import {
 export const MOVE_SPEED = 250;
 export const ACCEL_GROUND = 3100;
 export const DECEL_GROUND = 3200;
+export const ACCEL_ICE = 820;
+export const DECEL_ICE = 190;
 export const ACCEL_AIR = 2200;
 export const DECEL_AIR = 1050;
 export const GRAVITY = 1520;
@@ -88,6 +90,30 @@ export function createLevelRuntime(def: LevelDef, attemptsThisLevel = 0): LevelR
     pressAnim: 0,
   }));
 
+  const coins = (def.coins ?? []).map((c) => ({
+    ...c,
+    r: c.r ?? 10,
+    collected: false,
+  }));
+
+  const springs = (def.springs ?? []).map((sp) => ({
+    ...sp,
+    power: sp.power ?? 710,
+    anim: 0,
+    moveSpeed: 0,
+    delay: 0,
+  }));
+
+  const portals = (def.portals ?? []).map((pt) => ({
+    ...pt,
+    active: true,
+  }));
+
+  const cannons = (def.cannons ?? []).map((cn) => ({
+    ...cn,
+    timer: cn.firstDelay ?? cn.interval * 0.5,
+  }));
+
   const doors: DoorState[] = def.doors.map((d) => ({
     ...d,
     active: true,
@@ -100,6 +126,18 @@ export function createLevelRuntime(def: LevelDef, attemptsThisLevel = 0): LevelR
     once: tr.once ?? true,
     fired: false,
   }));
+
+  const clone = def.mirrorClone
+    ? {
+        x: WORLD_W - (def.spawn.x + PLAYER_W),
+        y: def.spawn.y,
+        w: PLAYER_W,
+        h: PLAYER_H,
+        facing: (def.spawnArrow === 'left' ? 1 : -1) as 1 | -1,
+        grounded: false,
+        walkDist: 0,
+      }
+    : null;
 
   return {
     def,
@@ -125,11 +163,26 @@ export function createLevelRuntime(def: LevelDef, attemptsThisLevel = 0): LevelR
       blinkTimer: 2.2,
       gravityDir: def.gravity ?? 1,
       invulnTimer: 0.08,
+      invertedTimer: 0,
+      invertedPermanent: false,
+      sizeScale: 1,
+      portalCooldown: 0,
     },
     tiles,
     saws,
     spikes,
     buttons,
+    coins,
+    springs,
+    portals,
+    cannons,
+    projectiles: [],
+    clone,
+    roomRotationDeg: 0,
+    targetRotationDeg: 0,
+    glitchTimer: 0,
+    beatTimer: def.beatInterval ?? 0,
+    beatPhase: true,
     doors,
     triggers,
     elapsed: 0,
@@ -329,6 +382,17 @@ function applyTriggerAction(rt: LevelRuntime, action: TriggerAction): void {
       }
       break;
     }
+    case 'moveSpring': {
+      const spring = rt.springs.find((sp) => sp.id === action.id);
+      if (spring) {
+        spring.targetX = action.toX;
+        spring.targetY = action.toY;
+        spring.moveSpeed = action.speed ?? 380;
+        spring.delay = action.delay ?? 0;
+        rt.pendingEvents.push({ type: 'trap' });
+      }
+      break;
+    }
     case 'flipGravity': {
       if (rt.player.gravityDir !== action.value) {
         rt.player.gravityDir = action.value;
@@ -336,6 +400,45 @@ function applyTriggerAction(rt: LevelRuntime, action: TriggerAction): void {
         rt.player.coyoteTimer = 0;
         rt.pendingEvents.push({ type: 'gravity' });
       }
+      break;
+    }
+    case 'invertControls': {
+      if (action.value) {
+        if (action.duration !== undefined) {
+          rt.player.invertedTimer = Math.max(rt.player.invertedTimer, action.duration);
+        } else {
+          rt.player.invertedPermanent = true;
+        }
+      } else {
+        rt.player.invertedPermanent = false;
+        rt.player.invertedTimer = 0;
+      }
+      rt.pendingEvents.push({ type: 'trap' });
+      break;
+    }
+    case 'setPlayerScale': {
+      const clamped = Math.max(0.5, Math.min(1.6, action.scale));
+      const p = rt.player;
+      const oldH = p.h;
+      const newW = Math.round(PLAYER_W * clamped);
+      const newH = Math.round(PLAYER_H * clamped);
+      p.x += (p.w - newW) / 2;
+      p.y += oldH - newH;
+      p.w = newW;
+      p.h = newH;
+      p.sizeScale = clamped;
+      rt.pendingEvents.push({ type: 'gravity' });
+      break;
+    }
+    case 'rotateRoom': {
+      rt.targetRotationDeg = action.deg;
+      rt.pendingEvents.push({ type: 'gravity' });
+      break;
+    }
+    case 'toggleGlitch': {
+      rt.glitchTimer = Math.max(rt.glitchTimer, action.duration);
+      rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.45);
+      rt.pendingEvents.push({ type: 'trap' });
       break;
     }
     case 'quip': {
@@ -385,7 +488,13 @@ export function stepSimulation(
   updateSaws(rt, dt);
   updateTiles(rt, dt);
   updateSpikes(rt, dt);
+  updateSprings(rt, dt);
   updateDoors(rt, dt);
+  updateBeatSpikes(rt, dt);
+  updateCannonsAndProjectiles(rt, dt);
+
+  if (rt.glitchTimer > 0) rt.glitchTimer = Math.max(0, rt.glitchTimer - dt);
+  rt.roomRotationDeg = moveToward(rt.roomRotationDeg, rt.targetRotationDeg, 540 * dt);
 
   const p = rt.player;
 
@@ -400,6 +509,8 @@ export function stepSimulation(
   }
 
   if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  if (p.invertedTimer > 0) p.invertedTimer = Math.max(0, p.invertedTimer - dt);
+  if (p.portalCooldown > 0) p.portalCooldown = Math.max(0, p.portalCooldown - dt);
 
   // Decay squash-and-stretch exponentially toward (1, 1)
   const damp = Math.exp(-16 * dt);
@@ -410,15 +521,37 @@ export function stepSimulation(
   p.blinkTimer -= dt;
   if (p.blinkTimer < -0.14) p.blinkTimer = 2.0 + Math.random() * 2.5;
 
-  // Horizontal movement with crisp acceleration & air control
-  const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-  if (moveDir !== 0) {
-    p.facing = moveDir > 0 ? 1 : -1;
-    const accel = p.grounded ? ACCEL_GROUND : ACCEL_AIR;
-    p.vx = moveToward(p.vx, moveDir * MOVE_SPEED, accel * dt);
+  // Detect whether player is currently standing on an ice tile
+  let onIce = false;
+  if (p.grounded) {
+    const footProbe: Rect = { x: p.x + 2, y: p.y + (p.gravityDir === 1 ? p.h : -3), w: p.w - 4, h: 4 };
+    for (const t of rt.tiles) {
+      if (t.active && t.kind === 'ice' && rectsOverlap(footProbe, t)) {
+        onIce = true;
+        break;
+      }
+    }
+  }
+
+  // Control inversion hijack (swaps Left & Right)
+  const isInverted = p.invertedPermanent || p.invertedTimer > 0;
+  const effLeft = isInverted ? input.right : input.left;
+  const effRight = isInverted ? input.left : input.right;
+
+  // Horizontal movement with crisp acceleration, ice skid, or forced auto-run
+  if (rt.def.autoRun) {
+    p.facing = rt.def.autoRun;
+    p.vx = moveToward(p.vx, rt.def.autoRun * MOVE_SPEED * 0.94, ACCEL_GROUND * dt);
   } else {
-    const decel = p.grounded ? DECEL_GROUND : DECEL_AIR;
-    p.vx = moveToward(p.vx, 0, decel * dt);
+    const moveDir = (effRight ? 1 : 0) - (effLeft ? 1 : 0);
+    if (moveDir !== 0) {
+      p.facing = moveDir > 0 ? 1 : -1;
+      const accel = p.grounded ? (onIce ? ACCEL_ICE : ACCEL_GROUND) : ACCEL_AIR;
+      p.vx = moveToward(p.vx, moveDir * MOVE_SPEED, accel * dt);
+    } else {
+      const decel = p.grounded ? (onIce ? DECEL_ICE : DECEL_GROUND) : DECEL_AIR;
+      p.vx = moveToward(p.vx, 0, decel * dt);
+    }
   }
 
   // Coyote time & jump buffering
@@ -434,8 +567,19 @@ export function stepSimulation(
     p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
   }
 
-  if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
-    p.vy = -JUMP_VEL * p.gravityDir;
+  // Size mutation scales jump height (shrinking makes high ledges sneaky!)
+  const jumpScale = p.sizeScale < 0.8 ? 0.78 : p.sizeScale > 1.2 ? 1.06 : 1;
+
+  if (rt.def.flapMode && input.jumpJustPressed) {
+    p.vy = -345 * p.gravityDir;
+    p.grounded = false;
+    p.coyoteTimer = 0;
+    p.jumpBufferTimer = 0;
+    p.scaleX = 0.84;
+    p.scaleY = 1.18;
+    rt.pendingEvents.push({ type: 'jump' });
+  } else if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+    p.vy = -JUMP_VEL * jumpScale * p.gravityDir;
     p.grounded = false;
     p.coyoteTimer = 0;
     p.jumpBufferTimer = 0;
@@ -445,7 +589,7 @@ export function stepSimulation(
   }
 
   // Variable jump height cut when jump button released early while ascending
-  if (!input.jump && p.jumpHeldPrev) {
+  if (!rt.def.flapMode && !input.jump && p.jumpHeldPrev) {
     if (p.gravityDir === 1 && p.vy < -120) {
       p.vy *= 0.48;
     } else if (p.gravityDir === -1 && p.vy > 120) {
@@ -454,8 +598,9 @@ export function stepSimulation(
   }
   p.jumpHeldPrev = input.jump;
 
-  // Gravity
-  p.vy += GRAVITY * p.gravityDir * dt;
+  // Gravity (lighter in flapMode for rhythmic tunnel precision)
+  const effGravity = rt.def.flapMode ? GRAVITY * 0.68 : GRAVITY;
+  p.vy += effGravity * p.gravityDir * dt;
   if (p.gravityDir === 1 && p.vy > MAX_FALL_SPEED) p.vy = MAX_FALL_SPEED;
   if (p.gravityDir === -1 && p.vy < -MAX_FALL_SPEED) p.vy = -MAX_FALL_SPEED;
 
@@ -464,13 +609,21 @@ export function stepSimulation(
 
   // Move X + resolve collisions against solid active tiles
   p.x += p.vx * dt;
-  // Clamp left/right world bounds lightly
-  if (p.x < 0) {
-    p.x = 0;
-    p.vx = Math.max(0, p.vx);
-  } else if (p.x + p.w > WORLD_W) {
-    p.x = WORLD_W - p.w;
-    p.vx = Math.min(0, p.vx);
+  if (rt.def.screenWrap) {
+    if (p.x + p.w < 0) {
+      p.x = WORLD_W - p.w;
+    } else if (p.x > WORLD_W) {
+      p.x = 0;
+    }
+  } else {
+    // Clamp left/right world bounds lightly
+    if (p.x < 0) {
+      p.x = 0;
+      p.vx = Math.max(0, p.vx);
+    } else if (p.x + p.w > WORLD_W) {
+      p.x = WORLD_W - p.w;
+      p.vx = Math.min(0, p.vx);
+    }
   }
 
   for (const t of rt.tiles) {
@@ -570,8 +723,72 @@ export function stepSimulation(
     }
   }
 
-  // Check out-of-bounds death (fell into pit or flew off ceiling)
-  if (p.y > WORLD_H + 55 || p.y + p.h < -75) {
+  // Bait coins (fire linked onCoin triggers — pure psychological torture!)
+  for (const c of rt.coins) {
+    if (c.collected) continue;
+    if (circleIntersectsRect(c.x, c.y, c.r, p)) {
+      c.collected = true;
+      rt.pendingEvents.push({ type: 'button' });
+      for (const tr of rt.triggers) {
+        if (tr.onCoin === c.id && (!tr.once || !tr.fired)) {
+          tr.fired = true;
+          for (const act of tr.actions) applyTriggerAction(rt, act);
+        }
+      }
+      if (c.lethal) {
+        killPlayer(rt, 'spike');
+        return { shouldRespawn: false, shouldAdvanceLevel: false };
+      }
+    }
+  }
+
+  // Booby-trapped launchpad springs
+  for (const sp of rt.springs) {
+    if (rectsOverlap(p, sp)) {
+      p.vy = -sp.power * p.gravityDir;
+      p.grounded = false;
+      p.coyoteTimer = 0;
+      p.scaleX = 0.78;
+      p.scaleY = 1.26;
+      sp.anim = 1;
+      rt.pendingEvents.push({ type: 'jump' });
+    }
+  }
+
+  // Blind teleporter portals
+  if (p.portalCooldown <= 0) {
+    for (const pt of rt.portals) {
+      if (!pt.active) continue;
+      if (rectsOverlap(p, pt)) {
+        p.x = pt.tx;
+        p.y = pt.ty;
+        p.portalCooldown = 0.45;
+        rt.flashTimer = 0.06;
+        rt.pendingEvents.push({ type: 'doorMove' });
+        break;
+      }
+    }
+  }
+
+  // Mirror shadow clone follows mirrored horizontal position across arena center
+  if (rt.clone) {
+    rt.clone.x = WORLD_W - (p.x + p.w);
+    rt.clone.y = p.y;
+    rt.clone.w = p.w;
+    rt.clone.h = p.h;
+    rt.clone.facing = p.facing === 1 ? -1 : 1;
+    rt.clone.grounded = p.grounded;
+    rt.clone.walkDist = p.walkDist;
+  }
+
+  // Check out-of-bounds death (or vertical wrap in Infinite Loop Madness levels!)
+  if (rt.def.screenWrap) {
+    if (p.y > WORLD_H + 10) {
+      p.y = -p.h + 4;
+    } else if (p.y + p.h < -10) {
+      p.y = WORLD_H - 4;
+    }
+  } else if (p.y > WORLD_H + 55 || p.y + p.h < -75) {
     killPlayer(rt, 'pit');
     return { shouldRespawn: false, shouldAdvanceLevel: false };
   }
@@ -581,8 +798,8 @@ export function stepSimulation(
     const hurtBox: Rect = {
       x: p.x + 3,
       y: p.y + 3,
-      w: p.w - 6,
-      h: p.h - 5,
+      w: Math.max(4, p.w - 6),
+      h: Math.max(4, p.h - 5),
     };
 
     for (const s of rt.saws) {
@@ -599,6 +816,19 @@ export function stepSimulation(
         killPlayer(rt, 'spike');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
       }
+    }
+
+    for (const proj of rt.projectiles) {
+      if (!proj.active) continue;
+      if (circleIntersectsRect(proj.x, proj.y, Math.max(2, proj.r - 1.5), hurtBox)) {
+        killPlayer(rt, 'saw');
+        return { shouldRespawn: false, shouldAdvanceLevel: false };
+      }
+    }
+
+    if (rt.clone && rt.elapsed > 0.35 && rectsOverlap(hurtBox, rt.clone)) {
+      killPlayer(rt, 'unknown');
+      return { shouldRespawn: false, shouldAdvanceLevel: false };
     }
   }
 
@@ -742,6 +972,85 @@ function updateDoors(rt: LevelRuntime, dt: number): void {
         d.targetX = undefined;
         d.targetY = undefined;
       }
+    }
+  }
+}
+
+function updateSprings(rt: LevelRuntime, dt: number): void {
+  for (const sp of rt.springs) {
+    if (sp.anim > 0) sp.anim = Math.max(0, sp.anim - dt * 5);
+    if (sp.delay > 0) {
+      sp.delay = Math.max(0, sp.delay - dt);
+      continue;
+    }
+    if (sp.targetX !== undefined && sp.targetY !== undefined) {
+      const step = sp.moveSpeed * dt;
+      sp.x = moveToward(sp.x, sp.targetX, step);
+      sp.y = moveToward(sp.y, sp.targetY, step);
+      if (sp.x === sp.targetX && sp.y === sp.targetY) {
+        sp.targetX = undefined;
+        sp.targetY = undefined;
+      }
+    }
+  }
+}
+
+function updateBeatSpikes(rt: LevelRuntime, dt: number): void {
+  const interval = rt.def.beatInterval;
+  if (!interval || interval <= 0) return;
+  rt.beatTimer -= dt;
+  if (rt.beatTimer <= 0) {
+    rt.beatTimer = interval;
+    rt.beatPhase = !rt.beatPhase;
+    for (const sp of rt.spikes) {
+      if (sp.id.startsWith('beat-a-')) {
+        sp.active = rt.beatPhase;
+        sp.popping = rt.beatPhase;
+        if (!rt.beatPhase) sp.popProgress = 0;
+      } else if (sp.id.startsWith('beat-b-')) {
+        sp.active = !rt.beatPhase;
+        sp.popping = !rt.beatPhase;
+        if (rt.beatPhase) sp.popProgress = 0;
+      }
+    }
+  }
+}
+
+function updateCannonsAndProjectiles(rt: LevelRuntime, dt: number): void {
+  for (const cn of rt.cannons) {
+    cn.timer -= dt;
+    if (cn.timer <= 0) {
+      cn.timer = cn.interval;
+      const mag = Math.hypot(cn.dirX, cn.dirY) || 1;
+      rt.projectiles.push({
+        active: true,
+        x: cn.x + cn.w / 2 + (cn.dirX / mag) * (cn.w * 0.55),
+        y: cn.y + cn.h / 2 + (cn.dirY / mag) * (cn.h * 0.55),
+        vx: (cn.dirX / mag) * cn.speed,
+        vy: (cn.dirY / mag) * cn.speed,
+        r: cn.bulletR ?? 6,
+        color: cn.color ?? '#DC2626',
+      });
+    }
+  }
+
+  for (let i = rt.projectiles.length - 1; i >= 0; i--) {
+    const pr = rt.projectiles[i];
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    if (pr.x < -30 || pr.x > WORLD_W + 30 || pr.y < -30 || pr.y > WORLD_H + 30) {
+      rt.projectiles.splice(i, 1);
+      continue;
+    }
+    let hitWall = false;
+    for (const t of rt.tiles) {
+      if (t.active && t.kind !== 'fake' && circleIntersectsRect(pr.x, pr.y, pr.r * 0.7, t)) {
+        hitWall = true;
+        break;
+      }
+    }
+    if (hitWall) {
+      rt.projectiles.splice(i, 1);
     }
   }
 }

@@ -36,6 +36,10 @@ function makePlayer(x: number, y: number, vx = 180, facing: 1 | -1 = 1, grounded
     blinkTimer: 0,
     gravityDir: 1,
     invulnTimer: 0,
+    invertedTimer: 0,
+    invertedPermanent: false,
+    sizeScale: 1,
+    portalCooldown: 0,
   };
 }
 

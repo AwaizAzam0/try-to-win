@@ -1,58 +1,160 @@
 import type { DeathCause } from './types';
 
+type AudioContextCtor = new () => AudioContext;
+
 /** Zero-dependency procedural Web Audio synthesizer for crisp retro platformer SFX. */
 export class SoundFX {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private outputNode: AudioNode | null = null;
   private muted = false;
+  private warmedUp = false;
   private deathNoiseBuffer: AudioBuffer | null = null;
+  private readonly customCtor?: AudioContextCtor;
+
+  constructor(customCtor?: AudioContextCtor) {
+    this.customCtor = customCtor;
+  }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      const target = muted ? 0 : 0.85;
+      try {
+        this.masterGain.gain.setValueAtTime(target, this.ctx.currentTime);
+      } catch {
+        this.masterGain.gain.value = target;
+      }
+    }
   }
 
   isMuted(): boolean {
     return this.muted;
   }
 
-  unlock(): void {
-    if (typeof window === 'undefined') return;
+  private ensureContext(): AudioContext | null {
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) {
-        this.ctx = new AC();
+      const AC =
+        this.customCtor ??
+        (typeof window !== 'undefined'
+          ? window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext
+          : undefined);
+      if (!AC) return null;
+
+      try {
+        const ctx = new AC();
+        this.ctx = ctx;
+
+        // Route all voices through a soft master bus + limiter when available so chords never clip.
+        const master = ctx.createGain();
+        master.gain.value = this.muted ? 0 : 0.85;
+
+        if (typeof ctx.createDynamicsCompressor === 'function') {
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -10;
+          comp.knee.value = 12;
+          comp.ratio.value = 6;
+          comp.attack.value = 0.004;
+          comp.release.value = 0.12;
+          master.connect(comp);
+          comp.connect(ctx.destination);
+        } else {
+          master.connect(ctx.destination);
+        }
+
+        this.masterGain = master;
+        this.outputNode = master;
+      } catch {
+        return null;
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-  }
-
-  private getCtx(): AudioContext | null {
-    if (this.muted || !this.ctx || this.ctx.state !== 'running') return null;
     return this.ctx;
   }
 
-  playJump(): void {
-    const ctx = this.getCtx();
+  unlock(): void {
+    const ctx = this.ensureContext();
     if (!ctx) return;
+
+    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+      ctx.resume().catch(() => {});
+    }
+
+    // Play a 1-sample silent buffer once so iOS Safari unlocks Web Audio on first gesture.
+    if (!this.warmedUp && typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      try {
+        const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        src.start(0);
+        this.warmedUp = true;
+      } catch {
+        // Ignore environments that restrict early silent playback
+      }
+    }
+  }
+
+  close(): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    this.ctx = null;
+    this.masterGain = null;
+    this.outputNode = null;
+    this.warmedUp = false;
+    this.deathNoiseBuffer = null;
+    if (typeof ctx.close === 'function') {
+      ctx.close().catch(() => {});
+    }
+  }
+
+  private getBus(): { ctx: AudioContext; out: AudioNode } | null {
+    if (this.muted || !this.ctx || !this.outputNode) return null;
+    if (this.ctx.state === 'closed') return null;
+    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      this.ctx.resume().catch(() => {});
+    }
+    return { ctx: this.ctx, out: this.outputNode };
+  }
+
+  /** Crisp dual-layer retro hop: upward square sweep + warm triangle snap. */
+  playJump(): void {
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
+    const jitter = 0.94 + Math.random() * 0.12;
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    const pitchJitter = 0.94 + Math.random() * 0.12;
     osc.type = 'square';
-    osc.frequency.setValueAtTime(220 * pitchJitter, t);
-    osc.frequency.exponentialRampToValueAtTime(520 * pitchJitter, t + 0.11);
-    gain.gain.setValueAtTime(0.08, t);
+    osc.frequency.setValueAtTime(215 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(560 * jitter, t + 0.11);
+    gain.gain.setValueAtTime(0.085, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.14);
+
+    // Subtle triangle body harmonic for punch without harshness
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(140 * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(310 * jitter, t + 0.08);
+    subGain.gain.setValueAtTime(0.09, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    sub.connect(subGain);
+    subGain.connect(out);
+    sub.start(t);
+    sub.stop(t + 0.1);
   }
 
   playLand(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -62,14 +164,15 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.11, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.08);
   }
 
   playStep(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -80,14 +183,15 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.035, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.035);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.04);
   }
 
   playTrap(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -97,14 +201,15 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.07, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.12);
   }
 
   playDoorMove(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -115,14 +220,15 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.08, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.17);
   }
 
   playButton(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -132,14 +238,15 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.08, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.12);
   }
 
   playGravity(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -149,119 +256,180 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.11, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.21);
   }
 
+  /** Hazard-tailored retro crunch + downward pitch drop + lowpass noise burst. */
   playDeath(cause: DeathCause = 'unknown'): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
-    // Retro crunch + downward pitch drop tailored by hazard type
+
+    // Main descending body tailored to hazard type
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = cause === 'saw' ? 'sawtooth' : cause === 'spike' ? 'square' : 'triangle';
-    const startFreq = cause === 'saw' ? 420 : cause === 'spike' ? 360 : 280;
-    const endFreq = cause === 'saw' ? 68 : cause === 'spike' ? 84 : 44;
-    const dur = cause === 'pit' ? 0.34 : 0.24;
+    const startFreq = cause === 'saw' ? 440 : cause === 'spike' ? 370 : 280;
+    const endFreq = cause === 'saw' ? 62 : cause === 'spike' ? 78 : 42;
+    const dur = cause === 'pit' ? 0.36 : 0.25;
 
     osc.frequency.setValueAtTime(startFreq, t);
     osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-    gain.gain.setValueAtTime(cause === 'saw' ? 0.15 : 0.13, t);
+    gain.gain.setValueAtTime(cause === 'saw' ? 0.14 : 0.12, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.02);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + dur + 0.03);
 
-    // Extra harmonic metallic slice for saw deaths
+    // Resonant low thump for impact weight
+    const thump = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(115, t);
+    thump.frequency.exponentialRampToValueAtTime(36, t + 0.16);
+    tGain.gain.setValueAtTime(0.16, t);
+    tGain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    thump.connect(tGain);
+    tGain.connect(out);
+    thump.start(t);
+    thump.stop(t + 0.19);
+
+    // Extra metallic harmonic slice for saw deaths
     if (cause === 'saw') {
       const buzz = ctx.createOscillator();
       const bGain = ctx.createGain();
       buzz.type = 'square';
-      buzz.frequency.setValueAtTime(840, t);
-      buzz.frequency.exponentialRampToValueAtTime(140, t + 0.13);
-      bGain.gain.setValueAtTime(0.06, t);
-      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+      buzz.frequency.setValueAtTime(860, t);
+      buzz.frequency.exponentialRampToValueAtTime(135, t + 0.14);
+      bGain.gain.setValueAtTime(0.065, t);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
       buzz.connect(bGain);
-      bGain.connect(ctx.destination);
+      bGain.connect(out);
       buzz.start(t);
-      buzz.stop(t + 0.15);
+      buzz.stop(t + 0.16);
     }
 
-    const noiseLen = cause === 'pit' ? 0.08 : 0.13;
-    const targetSamples = Math.floor(ctx.sampleRate * 0.14);
-    if (!this.deathNoiseBuffer || this.deathNoiseBuffer.sampleRate !== ctx.sampleRate || this.deathNoiseBuffer.length !== targetSamples) {
-      const buf = ctx.createBuffer(1, targetSamples, ctx.sampleRate);
+    // Filtered noise burst for crisp retro crunch
+    const noiseLen = cause === 'pit' ? 0.09 : 0.14;
+    const sampleRate = ctx.sampleRate || 44100;
+    const targetSamples = Math.max(1, Math.floor(sampleRate * 0.15));
+    if (
+      !this.deathNoiseBuffer ||
+      this.deathNoiseBuffer.sampleRate !== sampleRate ||
+      this.deathNoiseBuffer.length !== targetSamples
+    ) {
+      const buf = ctx.createBuffer(1, targetSamples, sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < data.length; i++) {
         data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
       }
       this.deathNoiseBuffer = buf;
     }
+
     const noise = ctx.createBufferSource();
     noise.buffer = this.deathNoiseBuffer;
     const nGain = ctx.createGain();
-    nGain.gain.setValueAtTime(cause === 'pit' ? 0.05 : 0.1, t);
+    nGain.gain.setValueAtTime(cause === 'pit' ? 0.06 : 0.11, t);
     nGain.gain.exponentialRampToValueAtTime(0.001, t + noiseLen);
-    noise.connect(nGain);
-    nGain.connect(ctx.destination);
+
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cause === 'saw' ? 2600 : cause === 'spike' ? 1900 : 850, t);
+      filter.frequency.exponentialRampToValueAtTime(280, t + noiseLen);
+      noise.connect(filter);
+      filter.connect(nGain);
+    } else {
+      noise.connect(nGain);
+    }
+
+    nGain.connect(out);
     noise.start(t);
     noise.stop(t + noiseLen + 0.01);
   }
 
   /** Sparkling rising arpeggio for collecting a level star (1st, 2nd, or 3rd). */
   playStar(starNumber = 1): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const base = starNumber >= 3 ? 659.25 : starNumber === 2 ? 587.33 : 523.25;
     const freqs = [base, base * 1.25, base * 1.5, base * 2];
+
     freqs.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const shimmer = ctx.createOscillator();
       const gain = ctx.createGain();
+      const st = t + i * 0.055;
+
       osc.type = 'triangle';
       shimmer.type = 'sine';
-      const st = t + i * 0.055;
       osc.frequency.setValueAtTime(freq, st);
       shimmer.frequency.setValueAtTime(freq * 2, st);
-      gain.gain.setValueAtTime(0.09, st);
-      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.2);
+
+      const peak = i === freqs.length - 1 ? 0.11 : 0.09;
+      const tail = i === freqs.length - 1 ? 0.3 : 0.2;
+      gain.gain.setValueAtTime(peak, st);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + tail);
+
       osc.connect(gain);
       shimmer.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(st);
       shimmer.start(st);
-      osc.stop(st + 0.22);
-      shimmer.stop(st + 0.22);
+      osc.stop(st + tail + 0.02);
+      shimmer.stop(st + tail + 0.02);
     });
   }
 
+  /** Triumphant ascending chime when reaching a stage goal door. */
   playClear(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5];
+
     notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'square';
+      const isFinal = i === notes.length - 1;
       const st = t + i * 0.065;
-      osc.frequency.setValueAtTime(freq, st);
-      gain.gain.setValueAtTime(0.075, st);
-      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(st);
-      osc.stop(st + 0.18);
+      const dur = isFinal ? 0.34 : 0.16;
+
+      const lead = ctx.createOscillator();
+      const harmony = ctx.createOscillator();
+      const gain = ctx.createGain();
+      lead.type = 'square';
+      harmony.type = 'triangle';
+      lead.frequency.setValueAtTime(freq, st);
+      harmony.frequency.setValueAtTime(isFinal ? freq / 2 : freq * 1.25, st);
+
+      gain.gain.setValueAtTime(isFinal ? 0.09 : 0.075, st);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + dur);
+
+      lead.connect(gain);
+      harmony.connect(gain);
+      gain.connect(out);
+      lead.start(st);
+      harmony.start(st);
+      lead.stop(st + dur + 0.02);
+      harmony.stop(st + dur + 0.02);
     });
+  }
+
+  /** Alias for reaching the goal door. */
+  playGoal(): void {
+    this.playClear();
   }
 
   playVictory(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const melody = [
       { f: 523.25, d: 0.1 },
@@ -280,7 +448,7 @@ export class SoundFX {
       gain.gain.setValueAtTime(0.085, t + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, t + offset + note.d + 0.08);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t + offset);
       osc.stop(t + offset + note.d + 0.1);
       offset += note.d;
@@ -288,8 +456,9 @@ export class SoundFX {
   }
 
   playUiClick(): void {
-    const ctx = this.getCtx();
-    if (!ctx) return;
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -298,7 +467,7 @@ export class SoundFX {
     gain.gain.setValueAtTime(0.045, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(t);
     osc.stop(t + 0.06);
   }

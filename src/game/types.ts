@@ -37,8 +37,8 @@ export interface Palette {
 
 export interface TileDef extends Rect {
   id: string;
-  /** 'solid' normal, 'fake' vanishes when stepped on, 'hidden' invisible until revealed */
-  kind?: 'solid' | 'fake' | 'hidden';
+  /** 'solid' normal, 'fake' vanishes when stepped on, 'hidden' invisible until revealed, 'ice' low friction */
+  kind?: 'solid' | 'fake' | 'hidden' | 'ice';
   /** Optional custom fill override (e.g., warning highlight) */
   color?: string;
 }
@@ -148,6 +148,82 @@ export interface DoorState extends DoorDef {
   swappedToSpike?: boolean;
 }
 
+export interface CoinDef {
+  id: string;
+  x: number;
+  y: number;
+  r?: number;
+  /** If true, touching the bait coin kills instantly after triggering */
+  lethal?: boolean;
+}
+
+export interface CoinState extends CoinDef {
+  r: number;
+  collected: boolean;
+}
+
+export interface SpringDef extends Rect {
+  id: string;
+  power?: number;
+  color?: string;
+}
+
+export interface SpringState extends SpringDef {
+  power: number;
+  anim: number;
+  targetX?: number;
+  targetY?: number;
+  moveSpeed: number;
+  delay: number;
+}
+
+export interface PortalDef extends Rect {
+  id: string;
+  tx: number;
+  ty: number;
+  color?: string;
+}
+
+export interface PortalState extends PortalDef {
+  active: boolean;
+}
+
+export interface CannonDef extends Rect {
+  id: string;
+  /** Direction vector for fired projectiles */
+  dirX: number;
+  dirY: number;
+  interval: number;
+  speed: number;
+  firstDelay?: number;
+  bulletR?: number;
+  color?: string;
+}
+
+export interface CannonState extends CannonDef {
+  timer: number;
+}
+
+export interface ProjectileState {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  color: string;
+}
+
+export interface CloneState {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
+  grounded: boolean;
+  walkDist: number;
+}
+
 export type TriggerAction =
   | { type: 'dropTile'; id: string; delay?: number; speed?: number }
   | { type: 'hideTile'; id: string; delay?: number }
@@ -162,15 +238,21 @@ export type TriggerAction =
   | { type: 'resizeSaw'; id: string; toR: number; speed?: number; delay?: number }
   | { type: 'chaseSaw'; id: string; speed: number; delay?: number }
   | { type: 'moveDoor'; id: string; toX: number; toY: number; speed?: number; instant?: boolean }
+  | { type: 'moveSpring'; id: string; toX: number; toY: number; speed?: number; delay?: number }
   | { type: 'fakeDoorBreak'; id: string; spawnSpikeId?: string }
   | { type: 'flipGravity'; value: 1 | -1 }
+  | { type: 'invertControls'; value: boolean; duration?: number }
+  | { type: 'setPlayerScale'; scale: number }
+  | { type: 'rotateRoom'; deg: 0 | 180 }
+  | { type: 'toggleGlitch'; duration: number }
   | { type: 'quip'; text: string };
 
 export interface TriggerDef {
   id: string;
-  /** Zone rectangle in world coords; if omitted and onButton is set, fires when button pressed */
+  /** Zone rectangle in world coords; if omitted and onButton/onCoin is set, fires on interaction */
   zone?: Rect;
   onButton?: string;
+  onCoin?: string;
   /** Only fire when player is traveling this direction */
   requireDir?: 'left' | 'right';
   /** Fire only once per attempt (default true) */
@@ -198,6 +280,20 @@ export interface LevelDef {
   saws: SawDef[];
   spikes: SpikeDef[];
   buttons?: ButtonDef[];
+  coins?: CoinDef[];
+  springs?: SpringDef[];
+  portals?: PortalDef[];
+  cannons?: CannonDef[];
+  /** Forced auto-run horizontal direction (-1 left, 1 right) */
+  autoRun?: 1 | -1;
+  /** Flappy-style mid-air jump tapping */
+  flapMode?: boolean;
+  /** Horizontal & vertical screen-edge wraparound */
+  screenWrap?: boolean;
+  /** Spawns a lethal mirror-image shadow clone */
+  mirrorClone?: boolean;
+  /** Optional beat interval (sec) toggling 'beat-' spikes */
+  beatInterval?: number;
   doors: DoorDef[];
   triggers: TriggerDef[];
   /** Custom death quips tailored to this level */
@@ -247,6 +343,10 @@ export interface PlayerState {
   blinkTimer: number;
   gravityDir: 1 | -1;
   invulnTimer: number;
+  invertedTimer: number;
+  invertedPermanent: boolean;
+  sizeScale: number;
+  portalCooldown: number;
 }
 
 export interface InputState {
@@ -276,6 +376,17 @@ export interface LevelRuntime {
   saws: SawState[];
   spikes: SpikeState[];
   buttons: ButtonState[];
+  coins: CoinState[];
+  springs: SpringState[];
+  portals: PortalState[];
+  cannons: CannonState[];
+  projectiles: ProjectileState[];
+  clone: CloneState | null;
+  roomRotationDeg: number;
+  targetRotationDeg: number;
+  glitchTimer: number;
+  beatTimer: number;
+  beatPhase: boolean;
   doors: DoorState[];
   triggers: TriggerState[];
   elapsed: number;
@@ -323,6 +434,9 @@ export interface HudSnapshot {
   stageCount: number; // always 3
   levelName: string;
   levelDifficulty: 'EASY' | 'BRUTAL' | 'MESSAGE' | 'FINALE';
+  hardnessPct: number;
+  hardnessTitle: string;
+  invertedActive: boolean;
   levelDeaths: number;
   totalDeaths: number;
   runTimeMs: number;

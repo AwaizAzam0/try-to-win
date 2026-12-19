@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Rounded arcade icon frame -->
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="#FFDDC2" />
+  <rect x="14" y="14" width="484" height="484" rx="84" fill="none" stroke="#9B3A24" stroke-width="20" />
+
+  <!-- Subtle top bar / ceiling accent -->
+  <rect x="44" y="46" width="424" height="22" rx="4" fill="#C95439" />
+
+  <!-- Ground floor platforms with iconic pit gap -->
+  <rect x="24" y="372" width="186" height="116" fill="#C95439" />
+  <rect x="24" y="372" width="186" height="16" fill="#E37A5E" />
+  <rect x="302" y="372" width="186" height="116" fill="#C95439" />
+  <rect x="302" y="372" width="186" height="16" fill="#E37A5E" />
+
+  <!-- Spinning crimson sawblade in the center gap -->
+  <g transform="translate(256, 358)">
+    <path d="M0,-66 L15,-42 L42,-46 L38,-18 L64,0 L38,18 L42,46 L15,42 L0,66 L-15,42 L-42,46 L-38,18 L-64,0 L-38,-18 L-42,-46 L-15,-42 Z" fill="#D13B32" stroke="#9B3A24" stroke-width="6" />
+    <circle cx="0" cy="0" r="18" fill="#FFE0C2" />
+    <circle cx="0" cy="0" r="7" fill="#9B3A24" />
+  </g>
+
+  <!-- Pixel stickman hero leaping over the saw toward the door -->
+  <g transform="translate(152, 206)">
+    <!-- Head -->
+    <rect x="-22" y="0" width="44" height="38" fill="#121212" />
+    <!-- Torso -->
+    <rect x="-26" y="38" width="52" height="58" fill="#121212" />
+    <!-- Raised jumping arms -->
+    <rect x="-46" y="28" width="20" height="34" fill="#121212" />
+    <rect x="26" y="28" width="20" height="34" fill="#121212" />
+    <!-- Tucked leaping legs -->
+    <rect x="-28" y="96" width="24" height="34" fill="#121212" />
+    <rect x="6" y="92" width="24" height="28" fill="#121212" />
+  </g>
+
+  <!-- Golden arched exit door on the right platform -->
+  <g transform="translate(362, 240)">
+    <path d="M0,132 L0,48 A44,44 0 0,1 88,48 L88,132 Z" fill="#9B3A24" />
+    <path d="M12,132 L12,50 A32,32 0 0,1 76,50 L76,132 Z" fill="#F2C94C" />
+    <rect x="24" y="56" width="12" height="68" fill="#FFF6EE" opacity="0.55" />
+  </g>
+
+  <!-- Three golden arcade stars crowning the top sky -->
+  <g fill="#F2C94C" stroke="#9B3A24" stroke-width="6" stroke-linejoin="round">
+    <polygon points="156,112 165,134 189,136 171,152 176,176 156,163 136,176 141,152 123,136 147,134" />
+    <polygon points="256,88 268,116 298,119 275,139 282,169 256,153 230,169 237,139 214,119 244,116" />
+    <polygon points="356,112 365,134 389,136 371,152 376,176 356,163 336,176 341,152 323,136 347,134" />
+  </g>
+</svg>

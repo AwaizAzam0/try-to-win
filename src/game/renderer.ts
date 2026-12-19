@@ -1,0 +1,532 @@
+import { WORLD_H, WORLD_W, type DoorState, type GamePhase, type LevelRuntime, type Palette, type Particle, type PlayerState, type SawState, type SpikeState, type TileState } from './types';
+
+export interface RenderTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+export function computeRenderTransform(viewW: number, viewH: number, isTouchPortrait: boolean, reserveTop = 60): RenderTransform {
+  // Keep full 800x450 logical world visible inside viewport with clean HUD top margin & mobile controls space
+  const reserveBottom = isTouchPortrait ? Math.min(130, viewH * 0.19) : 8;
+  const availH = Math.max(120, viewH - reserveBottom - reserveTop);
+  const scaleX = viewW / WORLD_W;
+  const scaleY = availH / WORLD_H;
+  const scale = Math.min(scaleX, scaleY);
+  const offsetX = (viewW - WORLD_W * scale) / 2;
+  const offsetY = reserveTop + (availH - WORLD_H * scale) / 2;
+  return { scale, offsetX, offsetY };
+}
+
+export function renderGame(
+  ctx: CanvasRenderingContext2D,
+  viewW: number,
+  viewH: number,
+  rt: LevelRuntime,
+  particles: Particle[],
+  phase: GamePhase,
+  timeSec: number,
+  isTouchPortrait: boolean,
+  paletteOverride?: Palette
+): void {
+  const pal = paletteOverride ?? rt.def.palette;
+
+  // Seamless full-bleed background fill matching level sky
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, viewW, viewH);
+
+  // Reserve clean HUD band on playing/paused/victory; center vertically on title screen
+  const reserveTop = phase === 'title' ? 0 : isTouchPortrait ? 60 : 62;
+  const tr = computeRenderTransform(viewW, viewH, isTouchPortrait, reserveTop);
+
+  ctx.save();
+  // Camera shake (trauma^2 scaled smoothly)
+  const shakeMag = rt.shakeTrauma * rt.shakeTrauma * 9;
+  const shakeX = shakeMag > 0.1 ? (Math.random() * 2 - 1) * shakeMag : 0;
+  const shakeY = shakeMag > 0.1 ? (Math.random() * 2 - 1) * shakeMag : 0;
+
+  ctx.translate(tr.offsetX + shakeX * tr.scale, tr.offsetY + shakeY * tr.scale);
+  ctx.scale(tr.scale, tr.scale);
+
+  // 1. Subtle world border frame on very wide/tall viewports (matches tile dark tone)
+  if (tr.offsetY > 8 || tr.offsetX > 8) {
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+
+  // 2. Decorative level-back pattern (very subtle architectural framing lines)
+  drawSubtleBackdrop(ctx, pal.tile, phase === 'title');
+
+  // 2b. Distant Hill Climb-style sunrise & layered hills behind Level 100 (The Summit)
+  if (rt.def.index === 99) {
+    drawSummitBackdrop(ctx, pal);
+  }
+
+  // 2c. Special in-world milestone message placard (Levels 99 & 100)
+  if (rt.def.message && phase !== 'title') {
+    drawMessagePlacard(ctx, rt.def.message.title, rt.def.message.body, pal);
+  }
+
+  // 3. Draw retracted/popping spikes behind tiles so they emerge seamlessly from floors/walls
+  for (const sp of rt.spikes) {
+    if (!sp.active || sp.popProgress <= 0.02) continue;
+    drawSpike(ctx, sp, pal.spike);
+  }
+
+  // 4. Draw sawblades (behind floor edge slightly when embedded, matching Video 1 & 4 look)
+  for (const s of rt.saws) {
+    if (!s.active) continue;
+    drawSaw(ctx, s, pal.saw, pal.sawCore);
+  }
+
+  // 5. Draw doors
+  for (const d of rt.doors) {
+    if (!d.visible) continue;
+    drawDoor(ctx, d, pal.doorFrame, pal.doorFill, pal.player, timeSec, rt.player.cleared);
+  }
+
+  // 6. Draw pressure buttons
+  for (const b of rt.buttons) {
+    const pressOffset = b.pressAnim * 5;
+    ctx.fillStyle = b.color ?? pal.tileAccent;
+    ctx.fillRect(Math.round(b.x), Math.round(b.y + pressOffset), Math.round(b.w), Math.round(Math.max(3, b.h - pressOffset)));
+    ctx.fillStyle = pal.tileDark;
+    ctx.fillRect(Math.round(b.x - 4), Math.round(b.y + b.h - 2), Math.round(b.w + 8), 3);
+  }
+
+  // 7. Draw solid / fake / falling tiles
+  for (const t of rt.tiles) {
+    if (!t.visible) continue;
+    drawTile(ctx, t, pal.tile, pal.tileDark, pal.tileAccent);
+  }
+
+  // 8. Subtle spawn direction chevron during first moments of gameplay
+  if (phase === 'playing' && rt.elapsed < 2.2 && !rt.player.dead && rt.def.spawnArrow) {
+    const alpha = Math.max(0, 1 - rt.elapsed / 2.2) * 0.45;
+    drawSpawnArrow(ctx, rt.def.spawn.x, rt.def.spawn.y, rt.def.spawnArrow, pal.tileDark, alpha, timeSec);
+  }
+
+  // 9. Draw player character
+  if (!rt.player.dead) {
+    drawPlayer(ctx, rt.player, pal.player, phase === 'title', timeSec);
+  }
+
+  // 10. Draw pooled death/jump particles
+  for (let i = 0; i < particles.length; i++) {
+    const pt = particles[i];
+    if (!pt.active) continue;
+    const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pt.color;
+    const sz = Math.round(pt.size);
+    ctx.fillRect(Math.round(pt.x - sz / 2), Math.round(pt.y - sz / 2), sz, sz);
+  }
+  ctx.globalAlpha = 1;
+
+  // 11. Subtle hit flash overlay on death (very brief, crisp)
+  if (rt.flashTimer > 0) {
+    ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.45, rt.flashTimer * 6)})`;
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+
+  ctx.restore();
+
+  // Crisp subtle floor edge seam beneath the arena on tall portrait viewports
+  if (isTouchPortrait && tr.offsetY > 12) {
+    const bottomEdge = Math.round(tr.offsetY + WORLD_H * tr.scale);
+    if (bottomEdge < viewH) {
+      ctx.fillStyle = pal.tileDark;
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(0, bottomEdge, viewW, 3);
+      ctx.globalAlpha = 0.06;
+      ctx.fillRect(0, bottomEdge + 3, viewW, viewH - bottomEdge - 3);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawSubtleBackdrop(ctx: CanvasRenderingContext2D, tileColor: string, isTitle: boolean): void {
+  ctx.save();
+  ctx.globalAlpha = isTitle ? 0.05 : 0.035;
+  ctx.fillStyle = tileColor;
+  // Crisp minimalist architectural grid ticks for subtle depth without visual clutter
+  const step = 64;
+  for (let x = step; x < WORLD_W; x += step) {
+    for (let y = step; y < WORLD_H; y += step) {
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  ctx.restore();
+}
+
+function drawTile(
+  ctx: CanvasRenderingContext2D,
+  t: TileState,
+  fill: string,
+  dark: string,
+  accent: string
+): void {
+  const jitter = t.shakeTimer > 0 ? Math.sin(t.shakeTimer * 70) * 2.2 : 0;
+  const x = Math.round(t.x + jitter);
+  const y = Math.round(t.y);
+  const w = Math.round(t.w);
+  const h = Math.round(t.h);
+
+  ctx.fillStyle = t.color ?? fill;
+  ctx.fillRect(x, y, w, h);
+
+  // Subtle top lip highlight for grounded platformer readability (no heavy bevels)
+  if (h >= 12 && w >= 12) {
+    ctx.fillStyle = t.color ? 'rgba(255,255,255,0.22)' : accent;
+    ctx.globalAlpha = 0.28;
+    ctx.fillRect(x, y, w, 3);
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = dark;
+    ctx.fillRect(x, y + h - 3, w, 3);
+    ctx.globalAlpha = 1;
+  }
+
+  // Subtle hairline dash hint on fake tiles (barely noticeable so trolls stay sneaky yet fair!)
+  if (t.kind === 'fake') {
+    ctx.save();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = dark;
+    for (let dx = 6; dx < w - 6; dx += 14) {
+      ctx.fillRect(x + dx, y + h / 2 - 1, 6, 2);
+    }
+    ctx.restore();
+  }
+}
+
+function drawSaw(ctx: CanvasRenderingContext2D, s: SawState, color: string, coreColor: string): void {
+  const cx = Math.round(s.x);
+  const cy = Math.round(s.y);
+  const r = s.r;
+  const teeth = r >= 30 ? 14 : 10;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(s.angle);
+
+  ctx.fillStyle = s.color ?? color;
+  ctx.beginPath();
+  for (let i = 0; i < teeth * 2; i++) {
+    const rad = i % 2 === 0 ? r * 1.18 : r * 0.82;
+    const a = (i * Math.PI) / teeth;
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner spinning hub
+  ctx.fillStyle = s.coreColor ?? coreColor;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(3, r * 0.24), 0, Math.PI * 2);
+  ctx.fill();
+
+  // Center axle dot
+  ctx.fillStyle = s.color ?? color;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(1.5, r * 0.09), 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawSpike(ctx: CanvasRenderingContext2D, sp: SpikeState, defaultColor: string): void {
+  const p = sp.popProgress;
+  ctx.save();
+  ctx.fillStyle = sp.color ?? defaultColor;
+
+  if (sp.style === 'thorn') {
+    // Organic curved thorn cluster inspired by Video 2!
+    const h = sp.h * p;
+    const baseY = sp.y + sp.h;
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const fx = sp.x + (i / (count - 1)) * sp.w;
+      const lean = (i - 1.5) * 9;
+      ctx.beginPath();
+      ctx.moveTo(fx - 6, baseY);
+      ctx.quadraticCurveTo(fx + lean * 0.3, baseY - h * 0.7, fx + lean, baseY - h);
+      ctx.quadraticCurveTo(fx + lean * 0.2 + 5, baseY - h * 0.55, fx + 6, baseY);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Crisp classic triangular spikes
+  const toothSize = 14;
+  if (sp.dir === 'up' || sp.dir === 'down') {
+    const count = Math.max(1, Math.round(sp.w / toothSize));
+    const tw = sp.w / count;
+    const h = sp.h * p;
+    for (let i = 0; i < count; i++) {
+      const x0 = sp.x + i * tw;
+      ctx.beginPath();
+      if (sp.dir === 'up') {
+        ctx.moveTo(x0, sp.y + sp.h);
+        ctx.lineTo(x0 + tw / 2, sp.y + sp.h - h);
+        ctx.lineTo(x0 + tw, sp.y + sp.h);
+      } else {
+        ctx.moveTo(x0, sp.y);
+        ctx.lineTo(x0 + tw / 2, sp.y + h);
+        ctx.lineTo(x0 + tw, sp.y);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else {
+    const count = Math.max(1, Math.round(sp.h / toothSize));
+    const th = sp.h / count;
+    const w = sp.w * p;
+    for (let i = 0; i < count; i++) {
+      const y0 = sp.y + i * th;
+      ctx.beginPath();
+      if (sp.dir === 'left') {
+        ctx.moveTo(sp.x + sp.w, y0);
+        ctx.lineTo(sp.x + sp.w - w, y0 + th / 2);
+        ctx.lineTo(sp.x + sp.w, y0 + th);
+      } else {
+        ctx.moveTo(sp.x, y0);
+        ctx.lineTo(sp.x + w, y0 + th / 2);
+        ctx.lineTo(sp.x, y0 + th);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawDoor(
+  ctx: CanvasRenderingContext2D,
+  d: DoorState,
+  frameColor: string,
+  fillColor: string,
+  playerColor: string,
+  timeSec: number,
+  playerCleared: boolean
+): void {
+  const x = Math.round(d.x);
+  const y = Math.round(d.y);
+  const w = Math.round(d.w);
+  const h = Math.round(d.h);
+  const archR = w / 2;
+
+  ctx.save();
+
+  // Outer arched door frame (matches iconic Level Devil grey arched door)
+  ctx.fillStyle = frameColor;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y + archR);
+  ctx.arc(x + archR, y + archR, archR, Math.PI, 0, false);
+  ctx.lineTo(x + w, y + h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner door fill
+  const pad = 4;
+  ctx.fillStyle = playerCleared ? playerColor : fillColor;
+  ctx.beginPath();
+  ctx.moveTo(x + pad, y + h);
+  ctx.lineTo(x + pad, y + archR + 1);
+  ctx.arc(x + archR, y + archR + 1, archR - pad, Math.PI, 0, false);
+  ctx.lineTo(x + w - pad, y + h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle vertical light shimmer inside real exit door
+  const shimmer = 0.08 + Math.sin(timeSec * 3.2) * 0.04;
+  ctx.fillStyle = `rgba(255, 255, 255, ${playerCleared ? 0 : shimmer})`;
+  ctx.fillRect(x + pad + 3, y + archR, 4, h - archR - 2);
+
+  // Subtle pixel crack hint on fake doors
+  if (d.fake) {
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.5, y + 12);
+    ctx.lineTo(x + w * 0.38, y + 20);
+    ctx.lineTo(x + w * 0.56, y + 28);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  p: PlayerState,
+  color: string,
+  isTitle: boolean,
+  timeSec: number
+): void {
+  const cx = p.x + p.w / 2;
+  const footY = p.gravityDir === 1 ? p.y + p.h : p.y;
+  const idleBob = isTitle ? Math.sin(timeSec * 4) * 1.1 : 0;
+
+  ctx.save();
+  ctx.translate(Math.round(cx), Math.round(footY + idleBob));
+  ctx.scale(p.facing * p.scaleX, p.gravityDir * p.scaleY);
+
+  // Slight shrink when swallowed into the exit door
+  if (p.cleared) {
+    const s = Math.max(0.1, p.clearTimer / 0.38);
+    ctx.scale(s, s);
+  }
+
+  ctx.fillStyle = color;
+
+  const moving = p.grounded && Math.abs(p.vx) > 20;
+  const stride = moving ? Math.sin(p.walkDist * 0.24) : 0;
+  const air = !p.grounded;
+
+  // Pixel stick-figure body proportions (chunky, instantly recognizable silhouettes)
+  // Legs (relative to footY = 0, extending upward to -26)
+  if (air) {
+    // Tucked jumping legs
+    ctx.fillRect(-5, -9, 4, 7);
+    ctx.fillRect(2, -7, 4, 6);
+  } else if (moving) {
+    // Striding pixel legs
+    const lOff = Math.round(stride * 3.5);
+    const rOff = -lOff;
+    ctx.fillRect(-4 + lOff, -9, 4, 9);
+    ctx.fillRect(1 + rOff, -9, 4, 9);
+  } else {
+    // Standing grounded legs
+    ctx.fillRect(-4, -9, 3, 9);
+    ctx.fillRect(1, -9, 3, 9);
+  }
+
+  // Torso (chunky pixel rectangle with subtle lean when sprinting)
+  const lean = moving ? 1 : 0;
+  ctx.fillRect(-5 + lean, -19, 10, 11);
+
+  // Small arms for expressive run/jump readability
+  if (air) {
+    ctx.fillRect(-8, -20, 3, 6);
+    ctx.fillRect(5, -20, 3, 6);
+  } else if (moving) {
+    const armSwing = Math.round(stride * 2.5);
+    ctx.fillRect(-7 - armSwing, -18, 2, 7);
+    ctx.fillRect(5 + armSwing, -18, 2, 7);
+  } else {
+    ctx.fillRect(-7, -18, 2, 7);
+    ctx.fillRect(5, -18, 2, 7);
+  }
+
+  // Head
+  ctx.fillRect(-4 + lean, -26, 8, 7);
+
+  ctx.restore();
+}
+
+function drawSpawnArrow(
+  ctx: CanvasRenderingContext2D,
+  spawnX: number,
+  spawnY: number,
+  dir: 'left' | 'right',
+  color: string,
+  alpha: number,
+  timeSec: number
+): void {
+  const bob = Math.sin(timeSec * 6) * 3;
+  const x = dir === 'right' ? spawnX + 34 + bob : spawnX - 18 - bob;
+  const y = spawnY + 13;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'square';
+  ctx.beginPath();
+  if (dir === 'right') {
+    ctx.moveTo(x - 6, y - 5);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x - 6, y + 5);
+  } else {
+    ctx.moveTo(x + 6, y - 5);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + 6, y + 5);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSummitBackdrop(ctx: CanvasRenderingContext2D, pal: Palette): void {
+  ctx.save();
+  // Soft rising sun behind the summit peak
+  ctx.fillStyle = pal.tileAccent;
+  ctx.globalAlpha = 0.25;
+  ctx.beginPath();
+  ctx.arc(620, 215, 96, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Far layered Hill Climb-style rolling hills
+  ctx.fillStyle = pal.tile;
+  ctx.globalAlpha = 0.14;
+  ctx.beginPath();
+  ctx.moveTo(0, 340);
+  ctx.quadraticCurveTo(180, 220, 360, 290);
+  ctx.quadraticCurveTo(560, 150, 800, 270);
+  ctx.lineTo(800, WORLD_H);
+  ctx.lineTo(0, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.globalAlpha = 0.22;
+  ctx.beginPath();
+  ctx.moveTo(0, 390);
+  ctx.quadraticCurveTo(220, 310, 420, 340);
+  ctx.quadraticCurveTo(640, 195, 800, 305);
+  ctx.lineTo(800, WORLD_H);
+  ctx.lineTo(0, WORLD_H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawMessagePlacard(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  body: string,
+  pal: Palette
+): void {
+  const cardW = 620;
+  const cardH = 88;
+  const x = (WORLD_W - cardW) / 2;
+  const y = 78;
+
+  ctx.save();
+  // Solid opaque backing so text is crisp in every theme
+  ctx.fillStyle = pal.uiBg;
+  ctx.fillRect(x, y, cardW, cardH);
+  ctx.strokeStyle = pal.tileDark;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x, y, cardW, cardH);
+
+  // Subtle hard offset shadow
+  ctx.fillStyle = pal.tileDark;
+  ctx.globalAlpha = 0.18;
+  ctx.fillRect(x + 5, y + cardH, cardW, 5);
+  ctx.fillRect(x + cardW, y + 5, 5, cardH);
+  ctx.globalAlpha = 1;
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = pal.uiText;
+  ctx.font = '700 20px "Silkscreen", "Courier New", monospace';
+  ctx.fillText(title, WORLD_W / 2, y + 36);
+
+  ctx.font = '600 15px "DM Sans", system-ui, sans-serif';
+  ctx.fillText(body, WORLD_W / 2, y + 66);
+  ctx.restore();
+}
+

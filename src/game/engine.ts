@@ -1,0 +1,665 @@
+import { SoundFX } from './audio';
+import { LEVELS } from './levels';
+import { createLevelRuntime, createParticlePool, spawnBurst, stepSimulation, updateParticles } from './physics';
+import { renderGame } from './renderer';
+import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
+import { countTotalStars, loadSave, persistSave } from './storage';
+import { applyTheme } from './themes';
+import type { GamePhase, HudSnapshot, InputState, LevelRuntime, Particle, SaveData, ThemeId } from './types';
+
+export type SnapshotListener = (snap: HudSnapshot) => void;
+
+export class GameEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private onSnapshot: SnapshotListener;
+  private sfx = new SoundFX();
+
+  private phase: GamePhase = 'title';
+  private levelsOpen = false;
+  private settingsOpen = false;
+  private levelIndex = 0;
+  private stageIndex = 0;
+  private runtime: LevelRuntime;
+  private particles: Particle[];
+  private save: SaveData;
+
+  private levelDeaths = 0;
+  private runTimeMs = 0;
+  private runDeaths = 0;
+  private victoryRunDeaths = 0;
+  private victoryRunTimeMs = 0;
+
+  private rafId: number | null = null;
+  private lastTs = 0;
+  private totalTimeSec = 0;
+  private hitstopTimer = 0;
+  private lastHudPushTs = 0;
+  private resizeObserver: ResizeObserver | null = null;
+  private viewW = 1280;
+  private viewH = 720;
+  private destroyed = false;
+
+  // Input tracking
+  private heldKeys = new Set<string>();
+  private jumpQueued = false;
+  private touchLeft = false;
+  private touchRight = false;
+  private touchJump = false;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    onSnapshot: SnapshotListener,
+    initialLevel = 0,
+    autostart = false,
+    initialStage = 0
+  ) {
+    this.canvas = canvas;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      throw new Error('Could not initialize 2D canvas context.');
+    }
+    this.ctx = context;
+    this.onSnapshot = onSnapshot;
+    this.save = loadSave();
+    this.sfx.setMuted(this.save.muted);
+
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, initialLevel));
+    this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, initialStage));
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
+    this.particles = createParticlePool(128);
+
+    this.syncResize();
+    this.bindEvents();
+
+    if (autostart) {
+      this.start(this.levelIndex, false, this.stageIndex);
+    } else {
+      this.setPhase('title');
+      this.emitSnapshot(true);
+    }
+
+    this.lastTs = performance.now();
+    this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  private setPhase(phase: GamePhase): void {
+    this.phase = phase;
+    if (typeof document !== 'undefined') {
+      document.body.dataset.state = phase === 'victory' ? 'gameover' : phase;
+    }
+  }
+
+  private isPortraitLayout(): boolean {
+    return this.viewW < 900 && this.viewH > this.viewW * 0.9;
+  }
+
+  private syncResize = (): void => {
+    const parent = this.canvas.parentElement;
+    const rect = parent ? parent.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
+    const w = Math.max(240, Math.round(rect.width));
+    const h = Math.max(240, Math.round(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    this.viewW = w;
+    this.viewH = h;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.handleKeyDown, { passive: false });
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearHeldInputs);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+
+    if (typeof ResizeObserver !== 'undefined' && this.canvas.parentElement) {
+      this.resizeObserver = new ResizeObserver(this.syncResize);
+      this.resizeObserver.observe(this.canvas.parentElement);
+    } else {
+      window.addEventListener('resize', this.syncResize);
+    }
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearHeldInputs);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    } else {
+      window.removeEventListener('resize', this.syncResize);
+    }
+  }
+
+  private clearHeldInputs = (): void => {
+    this.heldKeys.clear();
+    this.jumpQueued = false;
+    this.touchLeft = false;
+    this.touchRight = false;
+    this.touchJump = false;
+  };
+
+  private handleVisibility = (): void => {
+    if (document.hidden) {
+      this.clearHeldInputs();
+    }
+  };
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    const code = e.code;
+    this.sfx.unlock();
+
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)) {
+      e.preventDefault();
+    }
+
+    if (this.phase === 'title') {
+      if ((code === 'Enter' || code === 'Space') && !this.levelsOpen && !this.settingsOpen) {
+        this.start(this.levelIndex);
+      } else if (code === 'Escape') {
+        if (this.settingsOpen) this.setSettingsOpen(false);
+        else if (this.levelsOpen) this.setLevelsOpen(false);
+      }
+      return;
+    }
+
+    if (this.phase === 'victory') {
+      if (code === 'Escape' && this.settingsOpen) {
+        this.setSettingsOpen(false);
+      } else if ((code === 'Enter' || code === 'Space') && !this.settingsOpen) {
+        this.playAgain();
+      }
+      return;
+    }
+
+    if (code === 'Escape' || code === 'KeyP') {
+      if (this.settingsOpen) {
+        this.setSettingsOpen(false);
+      } else if (this.levelsOpen) {
+        this.setLevelsOpen(false);
+      } else if (this.phase === 'playing') {
+        this.pause();
+      } else if (this.phase === 'paused') {
+        this.resume();
+      }
+      return;
+    }
+
+    if (code === 'KeyM') {
+      this.toggleMute();
+      return;
+    }
+
+    if (this.phase === 'playing') {
+      if (code === 'KeyR') {
+        this.restartLevel();
+        return;
+      }
+
+      // Allow instant skip of death respawn wait with Space/Jump
+      if (this.runtime.player.dead && (code === 'Space' || code === 'ArrowUp' || code === 'KeyW')) {
+        this.respawnAttempt();
+        return;
+      }
+
+      if ((code === 'Space' || code === 'ArrowUp' || code === 'KeyW') && !this.heldKeys.has(code)) {
+        this.jumpQueued = true;
+      }
+    }
+
+    this.heldKeys.add(code);
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.heldKeys.delete(e.code);
+  };
+
+  // --- Public UI Actions ---
+
+  start(levelIdx?: number, unlockAudio = true, stageIdx = 0): void {
+    if (unlockAudio) {
+      this.sfx.unlock();
+      this.sfx.playUiClick();
+    }
+    if (levelIdx !== undefined) {
+      this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, levelIdx));
+    }
+    this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, stageIdx));
+    this.levelsOpen = false;
+    this.settingsOpen = false;
+    this.levelDeaths = 0;
+    if (this.levelIndex === 0 && this.stageIndex === 0) {
+      this.runTimeMs = 0;
+      this.runDeaths = 0;
+    }
+    this.clearHeldInputs();
+    this.clearParticles();
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
+    this.setPhase('playing');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    this.canvas.focus?.();
+    this.emitSnapshot(true);
+  }
+
+  selectLevel(levelIdx: number): void {
+    this.sfx.unlock();
+    if (levelIdx < 0 || levelIdx >= LEVELS.length) return;
+    if (levelIdx > this.save.highestUnlocked) return;
+    this.start(levelIdx);
+  }
+
+  pause(): void {
+    if (this.phase !== 'playing') return;
+    this.sfx.playUiClick();
+    this.clearHeldInputs();
+    this.setPhase('paused');
+    this.emitSnapshot(true);
+  }
+
+  resume(): void {
+    if (this.phase !== 'paused') return;
+    this.sfx.playUiClick();
+    this.levelsOpen = false;
+    this.settingsOpen = false;
+    this.clearHeldInputs();
+    this.setPhase('playing');
+    this.lastTs = performance.now();
+    this.emitSnapshot(true);
+  }
+
+  goToTitle(): void {
+    this.sfx.playUiClick();
+    this.levelsOpen = false;
+    this.settingsOpen = false;
+    this.clearHeldInputs();
+    this.clearParticles();
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[0], 0), 0);
+    this.levelIndex = 0;
+    this.stageIndex = 0;
+    this.setPhase('title');
+    this.emitSnapshot(true);
+  }
+
+  restartLevel(): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.levelsOpen = false;
+    this.settingsOpen = false;
+    this.clearHeldInputs();
+    this.clearParticles();
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.setPhase('playing');
+    this.emitSnapshot(true);
+  }
+
+  playAgain(): void {
+    this.runTimeMs = 0;
+    this.runDeaths = 0;
+    this.start(0);
+  }
+
+  setLevelsOpen(open: boolean): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.levelsOpen = open;
+    if (open) {
+      this.settingsOpen = false;
+      this.clearHeldInputs();
+    }
+    this.emitSnapshot(true);
+  }
+
+  setSettingsOpen(open: boolean): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.settingsOpen = open;
+    if (open) {
+      this.levelsOpen = false;
+      this.clearHeldInputs();
+    }
+    this.emitSnapshot(true);
+  }
+
+  setTheme(theme: ThemeId): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.save.theme = theme;
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  toggleMute(): void {
+    this.sfx.unlock();
+    const next = !this.save.muted;
+    this.save.muted = next;
+    this.sfx.setMuted(next);
+    persistSave(this.save);
+    if (!next) this.sfx.playUiClick();
+    this.emitSnapshot(true);
+  }
+
+  toggleTouchControls(): void {
+    const current = this.save.showTouchControls;
+    const next = current === null ? true : !current;
+    this.save.showTouchControls = next;
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  setTouchMode(mode: boolean | null): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.save.showTouchControls = mode;
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  private currentPalette() {
+    return applyTheme(LEVELS[this.levelIndex].palette, this.save.theme);
+  }
+
+  // Virtual touch controls API (called by TouchControls.tsx)
+  setTouchMove(left: boolean, right: boolean): void {
+    this.sfx.unlock();
+    this.touchLeft = left;
+    this.touchRight = right;
+  }
+
+  setTouchJump(pressed: boolean): void {
+    this.sfx.unlock();
+    if (pressed && !this.touchJump) {
+      if (this.phase === 'playing' && this.runtime.player.dead) {
+        this.respawnAttempt();
+      } else {
+        this.jumpQueued = true;
+      }
+    }
+    this.touchJump = pressed;
+  }
+
+  private clearParticles(): void {
+    for (let i = 0; i < this.particles.length; i++) {
+      this.particles[i].active = false;
+    }
+  }
+
+  private respawnAttempt(): void {
+    this.clearParticles();
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.jumpQueued = false;
+    this.emitSnapshot(true);
+  }
+
+  private readInput(): InputState {
+    const left = this.touchLeft || this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyA');
+    const right = this.touchRight || this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyD');
+    const jump = this.touchJump || this.heldKeys.has('Space') || this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyW');
+    const jumpJustPressed = this.jumpQueued;
+    this.jumpQueued = false;
+    return { left, right, jump, jumpJustPressed };
+  }
+
+  private drainEvents(): void {
+    const events = this.runtime.pendingEvents;
+    const pal = this.currentPalette();
+    for (let i = 0; i < events.length; i++) {
+      const ev = events[i];
+      switch (ev.type) {
+        case 'jump':
+          this.sfx.playJump();
+          spawnBurst(
+            this.particles,
+            this.runtime.player.x + this.runtime.player.w / 2,
+            this.runtime.player.gravityDir === 1 ? this.runtime.player.y + this.runtime.player.h : this.runtime.player.y,
+            5,
+            pal.tileAccent,
+            25,
+            95,
+            2,
+            4,
+            180,
+            0.28
+          );
+          break;
+        case 'land':
+          this.sfx.playLand();
+          spawnBurst(
+            this.particles,
+            this.runtime.player.x + this.runtime.player.w / 2,
+            this.runtime.player.gravityDir === 1 ? this.runtime.player.y + this.runtime.player.h : this.runtime.player.y,
+            4,
+            pal.tileAccent,
+            20,
+            70,
+            2,
+            3.5,
+            150,
+            0.24
+          );
+          break;
+        case 'step':
+          this.sfx.playStep();
+          break;
+        case 'trap':
+          this.sfx.playTrap();
+          break;
+        case 'doorMove':
+          this.sfx.playDoorMove();
+          break;
+        case 'button':
+          this.sfx.playButton();
+          break;
+        case 'gravity':
+          this.sfx.playGravity();
+          break;
+        case 'death':
+          this.sfx.playDeath();
+          this.hitstopTimer = 0.045;
+          this.levelDeaths += 1;
+          this.runDeaths += 1;
+          this.save.totalDeaths += 1;
+          persistSave(this.save);
+          spawnBurst(
+            this.particles,
+            ev.x,
+            ev.y,
+            22,
+            pal.player,
+            60,
+            260,
+            3,
+            6,
+            620,
+            0.55
+          );
+          this.emitSnapshot(true);
+          break;
+        case 'clear':
+          this.sfx.playClear();
+          spawnBurst(
+            this.particles,
+            this.runtime.player.x + this.runtime.player.w / 2,
+            this.runtime.player.y + this.runtime.player.h / 2,
+            16,
+            pal.doorFill,
+            50,
+            190,
+            3,
+            5.5,
+            220,
+            0.48
+          );
+          break;
+      }
+    }
+    events.length = 0;
+  }
+
+  private handleLevelCleared(): void {
+    const idx = this.levelIndex;
+    const earnedStarsNow = this.stageIndex + 1;
+    const prevStars = this.save.levelStars[idx] ?? 0;
+    if (earnedStarsNow > prevStars) {
+      this.save.levelStars[idx] = earnedStarsNow;
+    }
+
+    // Stages 1 & 2 advance INSIDE the same level (earning Star 1, then Star 2!)
+    if (this.stageIndex + 1 < STAGES_PER_LEVEL) {
+      persistSave(this.save);
+      this.stageIndex += 1;
+      this.clearParticles();
+      this.runtime = createLevelRuntime(buildLevelStage(LEVELS[idx], this.stageIndex), this.levelDeaths);
+      this.runtime.quipText = `★ STAR ${earnedStarsNow}! STAGE ${this.stageIndex + 1}/3`;
+      this.runtime.quipTimer = 1.65;
+      this.emitSnapshot(true);
+      return;
+    }
+
+    // Stage 3 cleared -> full 3/3 Stars for this level!
+    this.save.levelStars[idx] = STAGES_PER_LEVEL;
+    if (!this.save.completedLevels.includes(idx)) {
+      this.save.completedLevels.push(idx);
+    }
+    const prevBest = this.save.bestDeaths[idx];
+    if (prevBest === undefined || this.levelDeaths < prevBest) {
+      this.save.bestDeaths[idx] = this.levelDeaths;
+    }
+    if (idx + 1 > this.save.highestUnlocked && idx + 1 < LEVELS.length) {
+      this.save.highestUnlocked = idx + 1;
+    }
+
+    if (idx + 1 >= LEVELS.length) {
+      // Beat all 100 levels × 3 stages = 300 stars!
+      this.victoryRunDeaths = this.runDeaths;
+      this.victoryRunTimeMs = this.runTimeMs;
+      this.save.finishes += 1;
+      const entry = {
+        id: `${Date.now()}-${this.save.finishes}`,
+        completedAt: new Date().toISOString(),
+        totalDeaths: this.runDeaths,
+        totalTimeMs: this.runTimeMs,
+        levelsCleared: LEVELS.length,
+      };
+      this.save.history = [entry, ...this.save.history].slice(0, 12);
+      if (this.save.bestTotalTimeMs === null || this.runTimeMs < this.save.bestTotalTimeMs) {
+        this.save.bestTotalTimeMs = this.runTimeMs;
+      }
+      persistSave(this.save);
+      this.sfx.playVictory();
+      this.clearHeldInputs();
+      this.setPhase('victory');
+      this.emitSnapshot(true);
+      return;
+    }
+
+    persistSave(this.save);
+    this.levelIndex = idx + 1;
+    this.stageIndex = 0;
+    this.levelDeaths = 0;
+    this.clearParticles();
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], 0), 0);
+    this.runtime.quipText = `★★★ LEVEL ${idx + 1} COMPLETE!`;
+    this.runtime.quipTimer = 1.65;
+    this.emitSnapshot(true);
+  }
+
+  private loop = (ts: number): void => {
+    if (this.destroyed) return;
+    const rawDt = Math.max(0, (ts - this.lastTs) / 1000);
+    this.lastTs = ts;
+    const dt = Math.min(rawDt, 0.05);
+    this.totalTimeSec += dt;
+
+    if (this.phase === 'title') {
+      // Ambient spinning sawblades on title stage
+      for (const s of this.runtime.saws) {
+        s.angle += (s.spinSpeed ?? 7) * 0.55 * dt;
+      }
+    } else if (this.phase === 'playing' && !this.levelsOpen && !this.settingsOpen) {
+      this.runTimeMs += dt * 1000;
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+        this.runtime.flashTimer = Math.max(0, this.runtime.flashTimer - dt);
+      } else {
+        const input = this.readInput();
+        const result = stepSimulation(this.runtime, input, dt);
+        this.drainEvents();
+        if (result.shouldRespawn) {
+          this.respawnAttempt();
+        } else if (result.shouldAdvanceLevel) {
+          this.handleLevelCleared();
+        }
+      }
+      updateParticles(this.particles, dt);
+
+      // Push HUD timer snapshot at most ~4Hz so React stays ultra-light
+      if (ts - this.lastHudPushTs > 250) {
+        this.emitSnapshot(false, ts);
+      }
+    } else {
+      updateParticles(this.particles, dt * 0.4);
+    }
+
+    renderGame(
+      this.ctx,
+      this.viewW,
+      this.viewH,
+      this.runtime,
+      this.particles,
+      this.phase,
+      this.totalTimeSec,
+      this.isPortraitLayout(),
+      this.currentPalette()
+    );
+
+    this.rafId = requestAnimationFrame(this.loop);
+  };
+
+  private emitSnapshot(force: boolean, ts = performance.now()): void {
+    if (!force && ts - this.lastHudPushTs < 200) return;
+    this.lastHudPushTs = ts;
+    const def = this.runtime.def;
+    this.onSnapshot({
+      phase: this.phase,
+      levelIndex: this.levelIndex,
+      levelCount: LEVELS.length,
+      stageIndex: this.stageIndex,
+      stageCount: STAGES_PER_LEVEL,
+      levelName: def.name,
+      levelDifficulty: def.difficultyLabel ?? (this.levelIndex < 2 ? 'EASY' : 'BRUTAL'),
+      levelDeaths: this.levelDeaths,
+      totalDeaths: this.save.totalDeaths,
+      runTimeMs: this.runTimeMs,
+      bestTotalTimeMs: this.save.bestTotalTimeMs,
+      finishes: this.save.finishes,
+      history: [...this.save.history],
+      highestUnlocked: this.save.highestUnlocked,
+      completedLevels: [...this.save.completedLevels],
+      bestDeaths: { ...this.save.bestDeaths },
+      levelStars: { ...this.save.levelStars },
+      totalStars: countTotalStars(this.save.levelStars),
+      maxStars: LEVELS.length * STAGES_PER_LEVEL,
+      muted: this.save.muted,
+      theme: this.save.theme,
+      palette: this.currentPalette(),
+      quipText: this.runtime.quipText,
+      showTouchControls: this.save.showTouchControls,
+      levelsOpen: this.levelsOpen,
+      settingsOpen: this.settingsOpen,
+      victoryRunDeaths: this.victoryRunDeaths,
+      victoryRunTimeMs: this.victoryRunTimeMs,
+      specialMessage: def.message ?? null,
+    });
+  }
+}

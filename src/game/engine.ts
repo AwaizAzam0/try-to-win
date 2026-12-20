@@ -1,5 +1,15 @@
 import { SoundFX } from './audio';
 import {
+  createChaosState,
+  mixEntropy,
+  mutateChaosRules,
+  pickBoundaryChaos,
+  sanitizeGameMode,
+  tickLyingHealth,
+  type ChaosState,
+  type GameMode,
+} from './chaos';
+import {
   GhostRecorder,
   isBetterGhost,
   loadGhosts,
@@ -12,12 +22,15 @@ import {
 import { LEVELS } from './levels';
 import { createLevelRuntime, createParticlePool, spawnBurst, stepSimulation, updateParticles } from './physics';
 import { renderGame } from './renderer';
+import { sanitizeChampionName } from './shareCard';
 import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
 import { getHardnessTier } from './hardnessTiers';
-import { countTotalStars, loadSave, persistSave } from './storage';
+import { createDefaultSudoModifiers, SudoKeyMatcher, type SudoAction, type SudoModifiers } from './sudoKeys';
+import { sanitizePlayerColor, sanitizePlayerSkin, type PlayerSkinId } from './skins';
+import { countTotalStars, createResetSave, loadSave, persistResetSave, persistSave } from './storage';
 import { applyTheme } from './themes';
 import { pickTrollQuip, spawnFloatingText, updateFloatingTexts, type FloatingText } from './trollText';
-import type { GamePhase, HudSnapshot, InputState, LevelRuntime, Palette, Particle, SaveData, ThemeId } from './types';
+import { PLAYER_H, PLAYER_W, WORLD_W, type GamePhase, type HudSnapshot, type InputState, type LevelRuntime, type Palette, type Particle, type SaveData, type ThemeId } from './types';
 
 export type SnapshotListener = (snap: HudSnapshot) => void;
 
@@ -79,12 +92,21 @@ export class GameEngine {
   private touchRight = false;
   private touchJump = false;
 
+  // Internal runtime modifiers (no UI exposure)
+  private sudoMatcher = new SudoKeyMatcher();
+  private sudo: SudoModifiers = createDefaultSudoModifiers();
+  private sudoScaleOverride: number | null = null;
+  private sudoFlipActive = false;
+  private sudoSpinActive = false;
+  private adminUnlocked = false;
+  private chaos: ChaosState = createChaosState();
+
   constructor(
     canvas: HTMLCanvasElement,
     onSnapshot: SnapshotListener,
-    initialLevel = 0,
+    initialLevel?: number,
     autostart = false,
-    initialStage = 0
+    initialStage?: number
   ) {
     this.canvas = canvas;
     const context = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
@@ -99,8 +121,17 @@ export class GameEngine {
     this.refreshGhostCount();
     this.sfx.setMuted(this.save.muted);
 
-    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, initialLevel));
-    this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, initialStage));
+    const targetLevel = initialLevel !== undefined ? initialLevel : this.save.currentLevel;
+    const targetStage =
+      initialStage !== undefined
+        ? initialStage
+        : initialLevel !== undefined
+          ? 0
+          : this.save.currentStage;
+    this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, targetLevel));
+    this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, targetStage));
+    this.runTimeMs = this.save.runTimeMs;
+    this.runDeaths = this.save.runDeaths;
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
     this.particles = createParticlePool(128);
     this.resetGhostForStage();
@@ -162,10 +193,16 @@ export class GameEngine {
     this.sfx.unlock();
   };
 
+  private handlePointerMove = (e: PointerEvent): void => {
+    this.chaos.pointerX = e.clientX;
+    this.chaos.pointerY = e.clientY;
+  };
+
   private bindEvents(): void {
-    window.addEventListener('keydown', this.handleKeyDown, { passive: false });
+    window.addEventListener('keydown', this.handleKeyDown, { passive: false, capture: true });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('pointerdown', this.handleAudioUnlock, { passive: true });
+    window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
     window.addEventListener('touchstart', this.handleAudioUnlock, { passive: true });
     window.addEventListener('blur', this.clearHeldInputs);
     window.addEventListener('pagehide', this.flushPendingPersistence);
@@ -185,9 +222,10 @@ export class GameEngine {
     this.pauseLoop();
     this.flushPendingPersistence();
     this.sfx.close();
-    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keydown', this.handleKeyDown, { capture: true });
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('pointerdown', this.handleAudioUnlock);
+    window.removeEventListener('pointermove', this.handlePointerMove);
     window.removeEventListener('touchstart', this.handleAudioUnlock);
     window.removeEventListener('blur', this.clearHeldInputs);
     window.removeEventListener('pagehide', this.flushPendingPersistence);
@@ -229,7 +267,11 @@ export class GameEngine {
   private handleVisibility = (): void => {
     if (document.hidden) {
       this.clearHeldInputs();
-      this.flushPendingPersistence();
+      if (this.phase === 'playing' || this.phase === 'paused') {
+        this.schedulePersistSave(true);
+      } else {
+        this.flushPendingPersistence();
+      }
       this.pauseLoop();
     } else {
       this.resumeLoopIfActive();
@@ -247,6 +289,20 @@ export class GameEngine {
 
     const code = e.code;
     this.sfx.unlock();
+
+    let suppressHotkey = false;
+    if (!e.repeat) {
+      this.chaos.keystrokeCount += 1;
+      suppressHotkey = this.sudoMatcher.shouldSuppressHotkey(e.key, Date.now(), code);
+      const matched = this.sudoMatcher.push(e.key, Date.now(), code);
+      if (matched) {
+        this.executeSudoAction(matched);
+        if (code === 'Space') {
+          e.preventDefault();
+          return;
+        }
+      }
+    }
 
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)) {
       e.preventDefault();
@@ -271,7 +327,7 @@ export class GameEngine {
       return;
     }
 
-    if (code === 'Escape' || code === 'KeyP') {
+    if (code === 'Escape' || (code === 'KeyP' && !suppressHotkey)) {
       if (this.settingsOpen) {
         this.setSettingsOpen(false);
       } else if (this.levelsOpen) {
@@ -290,7 +346,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'playing' && !this.levelsOpen && !this.settingsOpen) {
-      if (code === 'KeyR') {
+      if (code === 'KeyR' && !suppressHotkey) {
         this.restartLevel();
         return;
       }
@@ -326,7 +382,7 @@ export class GameEngine {
     }
   }
 
-  start(levelIdx?: number, unlockAudio = true, stageIdx = 0): void {
+  start(levelIdx?: number, unlockAudio = true, stageIdx?: number): void {
     if (unlockAudio) {
       this.sfx.unlock();
       this.sfx.playUiClick();
@@ -334,17 +390,29 @@ export class GameEngine {
     if (levelIdx !== undefined) {
       this.levelIndex = Math.max(0, Math.min(LEVELS.length - 1, levelIdx));
     }
-    this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, stageIdx));
+    if (stageIdx !== undefined) {
+      this.stageIndex = Math.max(0, Math.min(STAGES_PER_LEVEL - 1, stageIdx));
+    } else if (levelIdx !== undefined && levelIdx !== this.save.currentLevel) {
+      this.stageIndex = 0;
+    }
     this.levelsOpen = false;
     this.settingsOpen = false;
     this.levelDeaths = 0;
-    if (this.levelIndex === 0 && this.stageIndex === 0) {
-      this.runTimeMs = 0;
-      this.runDeaths = 0;
+    this.save.currentLevel = this.levelIndex;
+    this.save.currentStage = this.stageIndex;
+    if (!this.adminUnlocked && this.levelIndex > this.save.highestUnlocked) {
+      this.save.highestUnlocked = this.levelIndex;
     }
+    this.schedulePersistSave(true);
     this.clearHeldInputs();
     this.clearParticles();
+    this.chaos.fakeWinOpen = false;
+    this.chaos.fakeWinTimer = 0;
+    this.chaos.fakeGameOverTimer = 0;
+    this.chaos.lyingHealthPct = 0;
+    this.chaos.symbolLevelLabel = null;
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
+    this.applyPersistentSudoToRuntime();
     this.resetGhostForStage();
     this.setPhase('playing');
     if (document.activeElement instanceof HTMLElement) {
@@ -357,14 +425,65 @@ export class GameEngine {
   selectLevel(levelIdx: number): void {
     this.sfx.unlock();
     if (levelIdx < 0 || levelIdx >= LEVELS.length) return;
-    if (levelIdx > this.save.highestUnlocked) return;
-    this.start(levelIdx);
+    const maxUnlocked = this.adminUnlocked ? LEVELS.length - 1 : this.save.highestUnlocked;
+    if (levelIdx > maxUnlocked) return;
+    this.start(levelIdx, true, 0);
+  }
+
+  enableAdminMode(): void {
+    this.sfx.unlock();
+    this.sfx.playPowerup();
+    this.adminUnlocked = true;
+    this.emitSnapshot(true);
+  }
+
+  disableAdminMode(): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.adminUnlocked = false;
+    this.emitSnapshot(true);
+  }
+
+  saveAdminUnlockToDevice(): void {
+    if (!this.adminUnlocked) return;
+    this.sfx.unlock();
+    this.sfx.playStar(3);
+    this.save.highestUnlocked = LEVELS.length - 1;
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  launchAdminStage(levelIdx: number, stageIdx: number): void {
+    if (!this.adminUnlocked) return;
+    this.start(levelIdx, true, stageIdx);
+  }
+
+  private applyMischievousChaos(): void {
+    if (this.save.gameMode !== 'chaos') return;
+    const entropy = mixEntropy(
+      Date.now(),
+      this.chaos.keystrokeCount + 13,
+      this.chaos.pointerX,
+      this.chaos.pointerY
+    );
+    if (entropy < 0.28) {
+      const p = this.runtime.player;
+      p.gravityDir = p.gravityDir === 1 ? -1 : 1;
+      p.grounded = false;
+      p.coyoteTimer = 0;
+      this.runtime.shakeTrauma = Math.max(this.runtime.shakeTrauma, 0.28);
+    } else if (entropy < 0.54) {
+      this.chaos.enemySwapTimer = 4;
+      this.runtime.flashTimer = 0.08;
+    }
   }
 
   pause(): void {
     if (this.phase !== 'playing') return;
     this.sfx.playUiClick();
+    this.applyMischievousChaos();
     this.clearHeldInputs();
+    this.schedulePersistSave(true);
     this.setPhase('paused');
     this.emitSnapshot(true);
   }
@@ -387,9 +506,14 @@ export class GameEngine {
     this.clearHeldInputs();
     this.clearParticles();
     this.floatingTexts.length = 0;
-    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[0], 0), 0);
-    this.levelIndex = 0;
-    this.stageIndex = 0;
+    this.chaos.fakeWinOpen = false;
+    this.chaos.fakeWinTimer = 0;
+    this.chaos.fakeGameOverTimer = 0;
+    this.chaos.symbolLevelLabel = null;
+    this.save.currentLevel = this.levelIndex;
+    this.save.currentStage = this.stageIndex;
+    this.schedulePersistSave(true);
+    this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), 0);
     this.resetGhostForStage();
     this.setPhase('title');
     this.emitSnapshot(true);
@@ -402,7 +526,12 @@ export class GameEngine {
     this.settingsOpen = false;
     this.clearHeldInputs();
     this.clearParticles();
+    this.chaos.fakeWinOpen = false;
+    this.chaos.fakeWinTimer = 0;
+    this.chaos.lyingHealthPct = 0;
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.applyPersistentSudoToRuntime();
+    this.applyMischievousChaos();
     this.resetGhostForStage();
     this.setPhase('playing');
     this.emitSnapshot(true);
@@ -411,7 +540,11 @@ export class GameEngine {
   playAgain(): void {
     this.runTimeMs = 0;
     this.runDeaths = 0;
-    this.start(0);
+    this.save.runTimeMs = 0;
+    this.save.runDeaths = 0;
+    this.save.currentLevel = 0;
+    this.save.currentStage = 0;
+    this.start(0, true, 0);
   }
 
   setLevelsOpen(open: boolean): void {
@@ -444,6 +577,47 @@ export class GameEngine {
     this.emitSnapshot(true);
   }
 
+  setGameMode(mode: GameMode): void {
+    const clean = sanitizeGameMode(mode);
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.save.gameMode = clean;
+    this.chaos = createChaosState();
+    if (clean !== 'chaos') {
+      this.runtime.targetRotationDeg = this.sudoSpinActive ? 180 : 0;
+      const p = this.runtime.player;
+      if (this.sudoScaleOverride === null && Math.abs(p.sizeScale - 1) > 0.01 && p.sizeScale < 0.45) {
+        p.w = PLAYER_W;
+        p.h = PLAYER_H;
+        p.sizeScale = 1;
+      }
+    }
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  triggerFakeWinTrap(): void {
+    this.sfx.unlock();
+    this.chaos.fakeWinOpen = false;
+    this.chaos.fakeWinTimer = 0;
+    const p = this.runtime.player;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    this.runtime.shakeTrauma = Math.max(this.runtime.shakeTrauma, 0.55);
+    this.runtime.flashTimer = 0.14;
+    spawnBurst(this.particles, cx, cy, 26, '#DC2626', 80, 260, 3, 6, 540, 0.55);
+    if (this.phase === 'playing' && !p.dead && !p.cleared && !this.sudo.godMode) {
+      p.dead = true;
+      p.deathTimer = 0.58;
+      this.runtime.pendingEvents.push({ type: 'death', x: cx, y: cy, cause: 'spike' });
+      this.runtime.quipText = 'TRAP! FAKE VICTORY';
+      this.runtime.quipTimer = 1.4;
+    } else {
+      this.sfx.playTrap();
+    }
+    this.emitSnapshot(true);
+  }
+
   toggleMute(): void {
     this.sfx.unlock();
     const next = !this.save.muted;
@@ -470,6 +644,39 @@ export class GameEngine {
     this.emitSnapshot(true);
   }
 
+  setPlayerSkin(skin: PlayerSkinId): void {
+    this.sfx.unlock();
+    this.sfx.playPowerup();
+    this.save.playerSkin = sanitizePlayerSkin(skin);
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  setPlayerColor(color: string | null): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    this.save.playerColor = sanitizePlayerColor(color);
+    persistSave(this.save);
+    this.emitSnapshot(true);
+  }
+
+  setChampionName(name: string): void {
+    const clean = sanitizeChampionName(name);
+    if (clean === this.save.championName && (this.phase !== 'victory' || this.save.history[0]?.championName === (clean || undefined))) {
+      return;
+    }
+    this.save.championName = clean;
+    if (this.phase === 'victory' && this.save.history.length > 0) {
+      const [latest, ...rest] = this.save.history;
+      this.save.history = [
+        clean ? { ...latest, championName: clean } : { ...latest, championName: undefined },
+        ...rest,
+      ];
+    }
+    this.schedulePersistSave(true);
+    this.emitSnapshot(true);
+  }
+
   toggleGhost(): void {
     this.sfx.unlock();
     this.sfx.playUiClick();
@@ -490,6 +697,45 @@ export class GameEngine {
     this.emitSnapshot(true);
   }
 
+  resetAllLevels(): void {
+    this.sfx.unlock();
+    this.sfx.playUiClick();
+    if (this.saveFlushTimer !== null) {
+      window.clearTimeout(this.saveFlushTimer);
+      this.saveFlushTimer = null;
+    }
+    this.saveDirty = false;
+    this.save = createResetSave(this.save);
+    this.ghostStore = {};
+    this.activeGhost = null;
+    this.refreshStarCount();
+    this.refreshGhostCount();
+    this.schedulePersistGhosts(true);
+    this.syncGhostDataset();
+    persistResetSave(this.save);
+
+    this.levelIndex = 0;
+    this.stageIndex = 0;
+    this.levelDeaths = 0;
+    this.runDeaths = 0;
+    this.runTimeMs = 0;
+    this.victoryRunDeaths = 0;
+    this.victoryRunTimeMs = 0;
+    this.levelsOpen = false;
+    this.settingsOpen = false;
+    this.clearHeldInputs();
+    this.clearParticles();
+
+    if (this.phase === 'title') {
+      this.runtime = createLevelRuntime(buildLevelStage(LEVELS[0], 0), 0);
+      this.applyPersistentSudoToRuntime();
+      this.resetGhostForStage();
+      this.emitSnapshot(true);
+    } else {
+      this.start(0, false, 0);
+    }
+  }
+
   private refreshStarCount(): void {
     this.cachedTotalStars = countTotalStars(this.save.levelStars);
   }
@@ -498,7 +744,15 @@ export class GameEngine {
     this.cachedGhostCount = Object.keys(this.ghostStore).length;
   }
 
+  private syncSaveFields(): void {
+    this.save.currentLevel = this.levelIndex;
+    this.save.currentStage = this.stageIndex;
+    this.save.runTimeMs = this.runTimeMs;
+    this.save.runDeaths = this.runDeaths;
+  }
+
   private schedulePersistSave(immediate = false): void {
+    this.syncSaveFields();
     this.saveDirty = true;
     if (immediate) {
       if (this.saveFlushTimer !== null) {
@@ -514,6 +768,7 @@ export class GameEngine {
         this.saveFlushTimer = null;
         if (this.saveDirty) {
           this.saveDirty = false;
+          this.syncSaveFields();
           persistSave(this.save);
         }
       }, 90);
@@ -551,8 +806,9 @@ export class GameEngine {
       window.clearTimeout(this.ghostFlushTimer);
       this.ghostFlushTimer = null;
     }
-    if (this.saveDirty) {
+    if (this.saveDirty || this.phase === 'playing' || this.phase === 'paused') {
       this.saveDirty = false;
+      this.syncSaveFields();
       persistSave(this.save);
     }
     if (this.ghostDirty) {
@@ -611,6 +867,14 @@ export class GameEngine {
   // Virtual touch controls API (called by TouchControls.tsx)
   setTouchMove(left: boolean, right: boolean): void {
     this.sfx.unlock();
+    if (left && !this.touchLeft) {
+      const matched = this.sudoMatcher.push('ArrowLeft');
+      if (matched) this.executeSudoAction(matched);
+    }
+    if (right && !this.touchRight) {
+      const matched = this.sudoMatcher.push('ArrowRight');
+      if (matched) this.executeSudoAction(matched);
+    }
     this.touchLeft = left;
     this.touchRight = right;
   }
@@ -618,6 +882,8 @@ export class GameEngine {
   setTouchJump(pressed: boolean): void {
     this.sfx.unlock();
     if (pressed && !this.touchJump) {
+      const matched = this.sudoMatcher.push('ArrowUp');
+      if (matched) this.executeSudoAction(matched);
       if (this.phase === 'playing' && this.runtime.player.dead) {
         this.respawnAttempt();
       } else {
@@ -635,9 +901,217 @@ export class GameEngine {
 
   private respawnAttempt(): void {
     this.clearParticles();
+    this.chaos.lyingHealthPct = 0;
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], this.stageIndex), this.levelDeaths);
+    this.applyPersistentSudoToRuntime();
     this.resetGhostForStage();
     this.jumpQueued = false;
+    this.emitSnapshot(true);
+  }
+
+  private applyPersistentSudoToRuntime(): void {
+    const p = this.runtime.player;
+    if (this.sudoScaleOverride !== null) {
+      const clamped = this.sudoScaleOverride;
+      const oldH = p.h;
+      const newW = Math.round(PLAYER_W * clamped);
+      const newH = Math.round(PLAYER_H * clamped);
+      p.x += (p.w - newW) / 2;
+      p.y += oldH - newH;
+      p.w = newW;
+      p.h = newH;
+      p.sizeScale = clamped;
+    }
+    if (this.sudoFlipActive) {
+      p.gravityDir = p.gravityDir === 1 ? -1 : 1;
+    }
+    if (this.sudoSpinActive) {
+      this.runtime.targetRotationDeg = 180;
+      this.runtime.roomRotationDeg = 180;
+    }
+  }
+
+  private hasActiveSuperpower(): boolean {
+    return (
+      this.sudo.godMode ||
+      this.sudo.counterShield ||
+      this.sudo.speedMult > 1.2 ||
+      this.sudo.infiniteJump ||
+      this.sudo.moonGravity ||
+      this.sudo.slowMo ||
+      this.sudoScaleOverride !== null ||
+      this.sudoFlipActive ||
+      this.sudoSpinActive
+    );
+  }
+
+  playFireworkPop(pitchScale = 1): void {
+    this.sfx.playFireworkBurst(pitchScale);
+  }
+
+  private executeSudoAction(action: SudoAction): void {
+    const rt = this.runtime;
+    const p = rt.player;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    let cueColor = '#FACC15';
+
+    switch (action) {
+      case 'immortal':
+        this.sudo.godMode = !this.sudo.godMode;
+        cueColor = '#22D3EE';
+        break;
+      case 'counterShield':
+        this.sudo.counterShield = !this.sudo.counterShield;
+        cueColor = '#FACC15';
+        break;
+      case 'superSpeed':
+        this.sudo.speedMult = this.sudo.speedMult > 1.2 ? 1 : 1.85;
+        cueColor = '#38BDF8';
+        break;
+      case 'skipStage':
+        this.levelsOpen = false;
+        this.settingsOpen = false;
+        if (this.phase !== 'playing') this.start(this.levelIndex, false, this.stageIndex);
+        this.handleLevelCleared();
+        return;
+      case 'nextLevel':
+        this.start(Math.min(LEVELS.length - 1, this.levelIndex + 1), false, 0);
+        return;
+      case 'prevLevel':
+        this.start(Math.max(0, this.levelIndex - 1), false, 0);
+        return;
+      case 'instantWin':
+        this.victoryRunDeaths = this.runDeaths;
+        this.victoryRunTimeMs = this.runTimeMs;
+        this.save.highestUnlocked = LEVELS.length - 1;
+        this.save.finishes += 1;
+        this.schedulePersistSave(true);
+        this.sfx.playVictory(this.hasActiveSuperpower());
+        this.clearHeldInputs();
+        this.setPhase('victory');
+        this.emitSnapshot(true);
+        return;
+      case 'unlockAll':
+        this.save.highestUnlocked = LEVELS.length - 1;
+        this.schedulePersistSave(true);
+        this.emitSnapshot(true);
+        cueColor = '#4ADE80';
+        break;
+      case 'maxStars':
+        this.save.levelStars[this.levelIndex] = STAGES_PER_LEVEL;
+        if (!this.save.completedLevels.includes(this.levelIndex)) {
+          this.save.completedLevels.push(this.levelIndex);
+        }
+        this.refreshStarCount();
+        this.schedulePersistSave(true);
+        this.emitSnapshot(true);
+        cueColor = '#FACC15';
+        break;
+      case 'warpSummit':
+        this.start(LEVELS.length - 1, false, 0);
+        return;
+      case 'teleportDoor': {
+        const door =
+          rt.doors.find((d) => !d.fake && d.active && d.visible) ??
+          rt.doors.find((d) => !d.fake);
+        if (door) {
+          door.active = true;
+          door.visible = true;
+          p.x = door.x + (door.w - p.w) / 2;
+          p.y = door.y + (door.h - p.h);
+          p.vx = 0;
+          p.vy = 0;
+          if (this.phase === 'playing') {
+            p.cleared = true;
+            p.clearTimer = 0.08;
+          }
+        }
+        cueColor = '#4ADE80';
+        break;
+      }
+      case 'wipeHazards':
+        for (const s of rt.saws) s.active = false;
+        for (const sp of rt.spikes) {
+          sp.active = false;
+          sp.popping = false;
+          sp.popProgress = 0;
+        }
+        rt.cannons.length = 0;
+        rt.projectiles.length = 0;
+        rt.clone = null;
+        cueColor = '#F87171';
+        break;
+      case 'infiniteJump':
+        this.sudo.infiniteJump = !this.sudo.infiniteJump;
+        cueColor = '#A78BFA';
+        break;
+      case 'moonGravity':
+        this.sudo.moonGravity = !this.sudo.moonGravity;
+        cueColor = '#CBD5E1';
+        break;
+      case 'slowMotion':
+        this.sudo.slowMo = !this.sudo.slowMo;
+        cueColor = '#60A5FA';
+        break;
+      case 'flipGravity':
+        this.sudoFlipActive = !this.sudoFlipActive;
+        p.gravityDir = p.gravityDir === 1 ? -1 : 1;
+        p.grounded = false;
+        p.coyoteTimer = 0;
+        cueColor = '#F472B6';
+        break;
+      case 'spinRoom':
+        this.sudoSpinActive = !this.sudoSpinActive;
+        rt.targetRotationDeg = this.sudoSpinActive ? 180 : 0;
+        cueColor = '#FB923C';
+        break;
+      case 'miniSize': {
+        this.sudoScaleOverride = this.sudoScaleOverride === 0.58 ? null : 0.58;
+        const scale = this.sudoScaleOverride ?? 1;
+        const oldH = p.h;
+        const newW = Math.round(PLAYER_W * scale);
+        const newH = Math.round(PLAYER_H * scale);
+        p.x += (p.w - newW) / 2;
+        p.y += oldH - newH;
+        p.w = newW;
+        p.h = newH;
+        p.sizeScale = scale;
+        cueColor = '#2DD4BF';
+        break;
+      }
+      case 'megaSize': {
+        this.sudoScaleOverride = this.sudoScaleOverride === 1.45 ? null : 1.45;
+        const scale = this.sudoScaleOverride ?? 1;
+        const oldH = p.h;
+        const newW = Math.round(PLAYER_W * scale);
+        const newH = Math.round(PLAYER_H * scale);
+        p.x += (p.w - newW) / 2;
+        p.y += oldH - newH;
+        p.w = newW;
+        p.h = newH;
+        p.sizeScale = scale;
+        cueColor = '#FB7185';
+        break;
+      }
+      case 'resetAll':
+        this.sudo = createDefaultSudoModifiers();
+        this.sudoScaleOverride = null;
+        this.sudoFlipActive = false;
+        this.sudoSpinActive = false;
+        p.gravityDir = rt.def.gravity ?? 1;
+        p.w = PLAYER_W;
+        p.h = PLAYER_H;
+        p.sizeScale = 1;
+        rt.targetRotationDeg = 0;
+        cueColor = '#E2E8F0';
+        break;
+    }
+
+    this.runtime.flashTimer = 0.09;
+    this.runtime.shakeTrauma = Math.max(this.runtime.shakeTrauma, 0.25);
+    this.sfx.playPowerup();
+    spawnBurst(this.particles, cx, cy, 20, cueColor, 50, 195, 3, 6, 180, 0.45);
     this.emitSnapshot(true);
   }
 
@@ -645,9 +1119,10 @@ export class GameEngine {
     const left = this.touchLeft || this.heldKeys.has('ArrowLeft') || this.heldKeys.has('KeyA');
     const right = this.touchRight || this.heldKeys.has('ArrowRight') || this.heldKeys.has('KeyD');
     const jump = this.touchJump || this.heldKeys.has('Space') || this.heldKeys.has('ArrowUp') || this.heldKeys.has('KeyW');
+    const sprint = this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight');
     const jumpJustPressed = this.jumpQueued;
     this.jumpQueued = false;
-    return { left, right, jump, jumpJustPressed };
+    return { left, right, jump, jumpJustPressed, sprint };
   }
 
   private drainEvents(): void {
@@ -703,9 +1178,17 @@ export class GameEngine {
         case 'gravity':
           this.sfx.playGravity();
           break;
+        case 'counter':
+          this.sfx.playButton();
+          spawnBurst(this.particles, ev.x, ev.y, 18, ev.color, 70, 240, 3, 6, 480, 0.48);
+          break;
         case 'death': {
           this.finalizeGhost(false);
-          this.sfx.playDeath(ev.cause);
+          if (this.save.gameMode === 'chaos' && this.chaos.desyncAudio) {
+            this.sfx.playVictory(false);
+          } else {
+            this.sfx.playDeath(ev.cause);
+          }
           this.hitstopTimer = 0.03;
           this.levelDeaths += 1;
           this.runDeaths += 1;
@@ -731,13 +1214,18 @@ export class GameEngine {
           this.emitSnapshot(true);
           break;
         }
-        case 'clear':
+        case 'clear': {
           this.finalizeGhost(true);
+          if (this.save.gameMode === 'chaos' && this.chaos.desyncAudio) {
+            this.chaos.fakeGameOverTimer = 1.1;
+          }
           this.sfx.playClear();
+          const cx = this.runtime.player.x + this.runtime.player.w / 2;
+          const cy = this.runtime.player.y + this.runtime.player.h / 2;
           spawnBurst(
             this.particles,
-            this.runtime.player.x + this.runtime.player.w / 2,
-            this.runtime.player.y + this.runtime.player.h / 2,
+            cx,
+            cy,
             16,
             pal.doorFill,
             50,
@@ -747,8 +1235,18 @@ export class GameEngine {
             220,
             0.48
           );
+          if (this.hasActiveSuperpower()) {
+            this.sfx.playFireworkBurst(0.95 + this.stageIndex * 0.12);
+            const fwColors = ['#FACC15', '#22D3EE', '#F472B6', '#4ADE80'];
+            for (let b = 0; b < fwColors.length; b++) {
+              const ox = (b - 1.5) * 42;
+              const oy = -26 - (b % 2) * 28;
+              spawnBurst(this.particles, cx + ox, cy + oy, 12, fwColors[b], 55, 220, 2.5, 5, 210, 0.65);
+            }
+          }
           this.emitSnapshot(true);
           break;
+        }
       }
     }
     events.length = 0;
@@ -766,10 +1264,11 @@ export class GameEngine {
 
     // Stages 1 & 2 advance INSIDE the same level (earning Star 1, then Star 2!)
     if (this.stageIndex + 1 < STAGES_PER_LEVEL) {
-      this.schedulePersistSave();
       this.stageIndex += 1;
+      this.schedulePersistSave(true);
       this.clearParticles();
       this.runtime = createLevelRuntime(buildLevelStage(LEVELS[idx], this.stageIndex), this.levelDeaths);
+      this.applyPersistentSudoToRuntime();
       this.resetGhostForStage();
       this.runtime.quipText = `★ STAR ${earnedStarsNow}! STAGE ${this.stageIndex + 1}/3`;
       this.runtime.quipTimer = 1.65;
@@ -802,25 +1301,29 @@ export class GameEngine {
         totalDeaths: this.runDeaths,
         totalTimeMs: this.runTimeMs,
         levelsCleared: LEVELS.length,
+        ...(this.save.championName ? { championName: this.save.championName } : {}),
       };
       this.save.history = [entry, ...this.save.history].slice(0, 12);
       if (this.save.bestTotalTimeMs === null || this.runTimeMs < this.save.bestTotalTimeMs) {
         this.save.bestTotalTimeMs = this.runTimeMs;
       }
+      this.save.currentLevel = LEVELS.length - 1;
+      this.save.currentStage = STAGES_PER_LEVEL - 1;
       this.schedulePersistSave(true);
-      this.sfx.playVictory();
+      this.sfx.playVictory(this.hasActiveSuperpower());
       this.clearHeldInputs();
       this.setPhase('victory');
       this.emitSnapshot(true);
       return;
     }
 
-    this.schedulePersistSave();
     this.levelIndex = idx + 1;
     this.stageIndex = 0;
     this.levelDeaths = 0;
+    this.schedulePersistSave(true);
     this.clearParticles();
     this.runtime = createLevelRuntime(buildLevelStage(LEVELS[this.levelIndex], 0), 0);
+    this.applyPersistentSudoToRuntime();
     this.resetGhostForStage();
     this.runtime.quipText = `★★★ LEVEL ${idx + 1} COMPLETE!`;
     this.runtime.quipTimer = 1.65;
@@ -844,7 +1347,20 @@ export class GameEngine {
       this.isPortraitLayout(),
       this.currentPalette(),
       ghostSample,
-      this.floatingTexts
+      this.floatingTexts,
+      {
+        godMode: this.sudo.godMode,
+        counterShield: this.sudo.counterShield,
+        speedBoost:
+          this.sudo.speedMult > 1.2 ||
+          this.heldKeys.has('ShiftLeft') ||
+          this.heldKeys.has('ShiftRight'),
+        skin: this.save.playerSkin,
+        customColor:
+          this.save.gameMode === 'chaos' && this.chaos.enemySwapTimer > 0
+            ? '#DC2626'
+            : this.save.playerColor,
+      }
     );
   }
 
@@ -870,7 +1386,113 @@ export class GameEngine {
         this.runtime.flashTimer = Math.max(0, this.runtime.flashTimer - dt);
       } else {
         const input = this.readInput();
-        const result = stepSimulation(this.runtime, input, dt);
+        const isChaos = this.save.gameMode === 'chaos';
+        let simDt = this.sudo.slowMo ? dt * 0.45 : dt;
+
+        if (this.save.gameMode === 'legend') {
+          simDt *= 1.38;
+        } else if (isChaos) {
+          simDt *= 1.22;
+          if (this.chaos.fakeWinOpen) {
+            this.chaos.fakeWinTimer -= dt;
+            if (this.chaos.fakeWinTimer <= 0) {
+              this.chaos.fakeWinOpen = false;
+              this.chaos.fakeWinTimer = 0;
+              this.emitSnapshot(true, ts);
+            }
+          }
+          if (this.chaos.fakeGameOverTimer > 0) {
+            this.chaos.fakeGameOverTimer = Math.max(0, this.chaos.fakeGameOverTimer - dt);
+          }
+          if (this.chaos.enemySwapTimer > 0) {
+            this.chaos.enemySwapTimer = Math.max(0, this.chaos.enemySwapTimer - dt);
+          }
+          if (this.chaos.boundaryCooldown > 0) {
+            this.chaos.boundaryCooldown = Math.max(0, this.chaos.boundaryCooldown - dt);
+          }
+          this.chaos.nextScrambleTimer -= dt;
+          if (this.chaos.nextScrambleTimer <= 0) {
+            const entropy = mixEntropy(
+              Date.now(),
+              this.chaos.keystrokeCount,
+              this.chaos.pointerX,
+              this.chaos.pointerY
+            );
+            mutateChaosRules(this.chaos, this.runtime.tiles.length, entropy);
+            this.emitSnapshot(true, ts);
+          }
+          if (this.chaos.idleAcceleratesTime && !input.left && !input.right && !input.jump) {
+            simDt *= 1.75;
+          }
+
+          const p = this.runtime.player;
+          const pcx = p.x + p.w / 2;
+          const pcy = p.y + p.h / 2;
+          let nearDanger = false;
+          for (let i = 0; i < this.runtime.saws.length; i++) {
+            const s = this.runtime.saws[i];
+            if (!s.active) continue;
+            const dx = pcx - s.x;
+            const dy = pcy - s.y;
+            if (dx * dx + dy * dy < (s.r + 72) * (s.r + 72)) {
+              nearDanger = true;
+              break;
+            }
+          }
+          if (!nearDanger) {
+            for (let i = 0; i < this.runtime.spikes.length; i++) {
+              const sp = this.runtime.spikes[i];
+              if (!sp.active || sp.popProgress < 0.25) continue;
+              const sx = sp.x + sp.w / 2;
+              const sy = sp.y + sp.h / 2;
+              if (Math.abs(pcx - sx) < 62 && Math.abs(pcy - sy) < 62) {
+                nearDanger = true;
+                break;
+              }
+            }
+          }
+          if (!p.dead && !p.cleared) {
+            const healthRes = tickLyingHealth(this.chaos, nearDanger, dt);
+            if (healthRes.killed && !this.sudo.godMode) {
+              p.dead = true;
+              p.deathTimer = 0.56;
+              this.runtime.pendingEvents.push({ type: 'death', x: pcx, y: pcy, cause: 'spike' });
+            }
+          }
+
+          // Edge boundary betrayal in Chaos mode
+          if (!p.dead && !p.cleared && this.chaos.boundaryCooldown <= 0 && (p.x <= 1 || p.x + p.w >= WORLD_W - 1)) {
+            this.chaos.boundaryCooldown = 2.6;
+            const edgeEntropy = mixEntropy(
+              Date.now(),
+              this.chaos.keystrokeCount + 19,
+              this.chaos.pointerX,
+              this.chaos.pointerY
+            );
+            const effect = pickBoundaryChaos(edgeEntropy);
+            if (effect === 'hud_corner') {
+              p.x = 24;
+              p.y = 32;
+              p.vx = 0;
+              p.vy = 0;
+            } else if (effect === 'shrink_tiny') {
+              const scale = 0.38;
+              const oldH = p.h;
+              const newW = Math.max(6, Math.round(PLAYER_W * scale));
+              const newH = Math.max(10, Math.round(PLAYER_H * scale));
+              p.x += (p.w - newW) / 2;
+              p.y += oldH - newH;
+              p.w = newW;
+              p.h = newH;
+              p.sizeScale = scale;
+            } else {
+              this.runtime.targetRotationDeg = this.runtime.targetRotationDeg === 180 ? 0 : 180;
+            }
+            this.runtime.shakeTrauma = Math.max(this.runtime.shakeTrauma, 0.32);
+          }
+        }
+
+        const result = stepSimulation(this.runtime, input, simDt, this.sudo, isChaos ? this.chaos : null);
         this.drainEvents();
         if (!this.attemptFinalized && !this.runtime.player.dead && !this.runtime.player.cleared) {
           this.ghostRecorder.record(this.runtime.elapsed, this.runtime.player, this.runtime.doors);
@@ -919,7 +1541,7 @@ export class GameEngine {
       bestTotalTimeMs: this.save.bestTotalTimeMs,
       finishes: this.save.finishes,
       history: this.save.history,
-      highestUnlocked: this.save.highestUnlocked,
+      highestUnlocked: this.adminUnlocked ? LEVELS.length - 1 : this.save.highestUnlocked,
       completedLevels: this.save.completedLevels,
       bestDeaths: this.save.bestDeaths,
       levelStars: this.save.levelStars,
@@ -940,6 +1562,17 @@ export class GameEngine {
       victoryRunDeaths: this.victoryRunDeaths,
       victoryRunTimeMs: this.victoryRunTimeMs,
       specialMessage: def.message ?? null,
+      superpowerActive: this.hasActiveSuperpower(),
+      playerSkin: this.save.playerSkin,
+      playerColor: this.save.playerColor,
+      championName: this.save.championName,
+      adminUnlocked: this.adminUnlocked,
+      gameMode: this.save.gameMode,
+      sprintActive: this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight'),
+      chaosHealthPct: this.save.gameMode === 'chaos' ? Math.round(this.chaos.lyingHealthPct) : 0,
+      chaosLevelLabel: this.save.gameMode === 'chaos' ? this.chaos.symbolLevelLabel : null,
+      chaosFakeWinOpen: this.save.gameMode === 'chaos' && this.chaos.fakeWinOpen,
+      chaosFakeGameOver: this.save.gameMode === 'chaos' && this.chaos.fakeGameOverTimer > 0,
     });
   }
 }

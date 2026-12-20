@@ -17,17 +17,47 @@ export function formatDurationMs(ms: number): string {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
 }
 
-export function buildShareMessage(deaths: number, timeMs: number, finishes: number): string {
-  return `I conquered all 100 brutal levels of "try to win" with ${deaths} deaths in ${formatDurationMs(timeMs)}! (Clear #${Math.max(1, finishes)}) Think you can beat it? ${GAME_URL}`;
+export const MAX_CHAMPION_NAME_LEN = 24;
+
+export function sanitizeChampionName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_CHAMPION_NAME_LEN);
 }
 
-export function buildFacebookShareUrl(deaths: number, timeMs: number, finishes: number): string {
-  const quote = buildShareMessage(deaths, timeMs, finishes);
+export function buildShareMessage(
+  deaths: number,
+  timeMs: number,
+  finishes: number,
+  championName?: string
+): string {
+  const cleanName = sanitizeChampionName(championName);
+  const opener = cleanName
+    ? `${cleanName} conquered all 100 brutal levels`
+    : 'I conquered all 100 brutal levels';
+  return `${opener} of "try to win" with ${deaths} deaths in ${formatDurationMs(timeMs)}! (Clear #${Math.max(1, finishes)}) Think you can beat it? ${GAME_URL}`;
+}
+
+export function buildFacebookShareUrl(
+  deaths: number,
+  timeMs: number,
+  finishes: number,
+  championName?: string
+): string {
+  const quote = buildShareMessage(deaths, timeMs, finishes, championName);
   return `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(GAME_URL)}&quote=${encodeURIComponent(quote)}`;
 }
 
-export function buildXShareUrl(deaths: number, timeMs: number, finishes: number): string {
-  const text = buildShareMessage(deaths, timeMs, finishes);
+export function buildXShareUrl(
+  deaths: number,
+  timeMs: number,
+  finishes: number,
+  championName?: string
+): string {
+  const text = buildShareMessage(deaths, timeMs, finishes, championName);
   return `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
 }
 
@@ -41,6 +71,7 @@ export function generateVictoryCardDataUrl(params: {
   finishes: number;
   bestTimeMs: number | null;
   theme: ThemeId;
+  championName?: string;
 }): string {
   if (typeof document === 'undefined') return '';
   const W = 1200;
@@ -195,18 +226,29 @@ export function generateVictoryCardDataUrl(params: {
   ctx.restore();
 
   // Crisp top title card badge
+  const cleanName = sanitizeChampionName(params.championName);
+  const badgeH = cleanName ? 156 : 134;
   ctx.fillStyle = style.cardBg;
-  ctx.fillRect(210, 36, 780, 134);
+  ctx.fillRect(190, 32, 820, badgeH);
   ctx.strokeStyle = style.ink;
   ctx.lineWidth = 6;
-  ctx.strokeRect(210, 36, 780, 134);
+  ctx.strokeRect(190, 32, 820, badgeH);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = style.ink;
   ctx.font = '700 54px "Silkscreen", "Courier New", monospace';
-  ctx.fillText('TRY TO WIN', 600, 108);
-  ctx.font = '700 22px "DM Sans", system-ui, sans-serif';
-  ctx.fillText('100 / 100 LEVELS CONQUERED  ·  HILLTOP CHAMPION', 600, 148);
+  ctx.fillText('TRY TO WIN', 600, 98);
+  if (cleanName) {
+    ctx.fillStyle = params.theme === 'black' ? style.accent : style.midHill;
+    ctx.font = '700 28px "Silkscreen", "Courier New", monospace';
+    ctx.fillText(`CHAMPION: ${cleanName.toUpperCase()}`, 600, 136);
+    ctx.fillStyle = style.ink;
+    ctx.font = '700 18px "DM Sans", system-ui, sans-serif';
+    ctx.fillText('100 / 100 LEVELS CONQUERED  ·  HILLTOP CHAMPION', 600, 169);
+  } else {
+    ctx.font = '700 22px "DM Sans", system-ui, sans-serif';
+    ctx.fillText('100 / 100 LEVELS CONQUERED  ·  HILLTOP CHAMPION', 600, 140);
+  }
 
   // Bottom stat strip sitting cleanly across the foreground hill
   const stats = [

@@ -11,6 +11,7 @@ interface HudProps {
   onOpenLevels: () => void;
   onOpenSettings: () => void;
   onToggleTouch: () => void;
+  onFakeWinTrap: () => void;
 }
 
 export function formatTime(ms: number): string {
@@ -30,6 +31,7 @@ export function Hud({
   onOpenLevels,
   onOpenSettings,
   onToggleTouch,
+  onFakeWinTrap,
 }: HudProps) {
   const pal = snap.palette;
   const isDark = snap.theme === 'black';
@@ -154,8 +156,22 @@ export function Hud({
             style={{ color: isDark ? '#F3F4F6' : pal.uiText }}
           >
             <span>
-              L{snap.levelIndex + 1}·S{snap.stageIndex + 1}/{snap.stageCount}
+              {snap.gameMode === 'chaos' && snap.chaosLevelLabel
+                ? snap.chaosLevelLabel
+                : `L${snap.levelIndex + 1}·S${snap.stageIndex + 1}/${snap.stageCount}`}
             </span>
+            {snap.gameMode !== 'normal' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  style={{
+                    color: snap.gameMode === 'chaos' ? '#A855F7' : '#DC2626',
+                  }}
+                >
+                  {snap.gameMode === 'chaos' ? 'CHAOS' : 'LEGEND'}
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span
               title={snap.hardnessTitle}
@@ -202,6 +218,35 @@ export function Hud({
               </>
             )}
           </div>
+
+          {snap.gameMode === 'chaos' && (
+            <div
+              className="flex w-full max-w-[180px] items-center gap-1.5 sm:max-w-[230px]"
+              aria-label={`Danger health ${snap.chaosHealthPct}%`}
+            >
+              <div
+                className="relative h-2 flex-1 overflow-hidden"
+                style={{
+                  backgroundColor: isDark ? '#232834' : 'rgba(255,255,255,0.65)',
+                  border: `1.5px solid ${btnBorder}`,
+                }}
+              >
+                <div
+                  className="h-full transition-[width] duration-150"
+                  style={{
+                    width: `${Math.max(0, Math.min(100, snap.chaosHealthPct))}%`,
+                    backgroundColor: snap.chaosHealthPct >= 75 ? '#DC2626' : '#9333EA',
+                  }}
+                />
+              </div>
+              <span
+                className="font-pixel shrink-0 text-[9px] font-bold tabular-nums"
+                style={{ color: snap.chaosHealthPct >= 75 ? '#DC2626' : isDark ? '#E9D5FF' : '#6B21A8' }}
+              >
+                {snap.chaosHealthPct}%
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Top-right level picker, settings gear & optional desktop touch-pad toggle */}
@@ -269,6 +314,52 @@ export function Hud({
           >
             {snap.quipText}
           </div>
+        </div>
+      )}
+
+      {/* Chaos desynced fake GAME OVER flash on stage clear */}
+      {snap.chaosFakeGameOver && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-red-950/35">
+          <div
+            className="font-pixel px-6 py-3 text-2xl font-bold uppercase tracking-widest text-white sm:text-4xl"
+            style={{
+              backgroundColor: '#DC2626',
+              border: '4px solid #111827',
+              boxShadow: '6px 6px 0px #111827',
+            }}
+          >
+            GAME OVER
+          </div>
+        </div>
+      )}
+
+      {/* Chaos bait "YOU WIN!" trap popup */}
+      {snap.chaosFakeWinOpen && (
+        <div className="pointer-events-auto fixed left-1/2 top-1/2 z-40 w-[260px] -translate-x-1/2 -translate-y-1/2 p-4 text-center sm:w-[300px]"
+          style={{
+            backgroundColor: isDark ? '#181C24' : '#FFFBEB',
+            border: '4px solid #9333EA',
+            boxShadow: '6px 6px 0px #111827',
+          }}
+        >
+          <p className="font-pixel text-base font-bold uppercase tracking-wider" style={{ color: '#9333EA' }}>
+            YOU WIN!
+          </p>
+          <p className="mt-1 text-xs font-medium" style={{ color: btnInk }}>
+            Bonus stage cleared! Tap below to collect your trophy.
+          </p>
+          <button
+            type="button"
+            onClick={onFakeWinTrap}
+            className="font-pixel mt-3 w-full cursor-pointer py-2 text-xs font-bold uppercase text-white transition-transform active:translate-y-0.5"
+            style={{
+              backgroundColor: '#16A34A',
+              border: `2.5px solid ${btnBorder}`,
+              boxShadow: '3px 3px 0px #111827',
+            }}
+          >
+            Claim Trophy
+          </button>
         </div>
       )}
     </div>

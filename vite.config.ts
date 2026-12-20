@@ -103,7 +103,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),
@@ -124,17 +124,18 @@ export default defineConfig(() => {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
 
-          // Emit overview.html and overview/index.html so direct loads of
-          // /try-to-win/overview or /try-to-win/overview/ resolve on GitHub Pages.
+          // Emit static HTML entries so direct subpath loads resolve on GitHub Pages.
           const indexHtmlPath = path.resolve(distDir, 'index.html');
           if (fs.existsSync(indexHtmlPath)) {
             const indexHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
-            fs.writeFileSync(path.resolve(distDir, 'overview.html'), indexHtml, 'utf-8');
-
-            const overviewDir = path.resolve(distDir, 'overview');
-            fs.mkdirSync(overviewDir, {recursive: true});
             const nestedHtml = indexHtml.replace(/(href|src)="\.\//g, '$1="../');
-            fs.writeFileSync(path.resolve(overviewDir, 'index.html'), nestedHtml, 'utf-8');
+            const staticRoutes = ['overview', 'awaizdeveloperyesvibecoderyeah'];
+            for (const route of staticRoutes) {
+              fs.writeFileSync(path.resolve(distDir, `${route}.html`), indexHtml, 'utf-8');
+              const routeDir = path.resolve(distDir, route);
+              fs.mkdirSync(routeDir, {recursive: true});
+              fs.writeFileSync(path.resolve(routeDir, 'index.html'), nestedHtml, 'utf-8');
+            }
           }
         },
       },

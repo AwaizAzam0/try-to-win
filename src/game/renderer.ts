@@ -1,5 +1,6 @@
 import type { GhostSample } from './ghost';
 import { CLEAR_ADVANCE_DELAY } from './physics';
+import { drawRunnerSprite, type PlayerSkinId } from './skins';
 import { getFloatingTextStyle, type FloatingText } from './trollText';
 import { WORLD_H, WORLD_W, type DoorState, type GamePhase, type LevelRuntime, type Palette, type Particle, type PlayerState, type SawState, type SpikeState, type TileState } from './types';
 
@@ -23,6 +24,14 @@ export function computeRenderTransform(viewW: number, viewH: number, isTouchPort
   return { scale, offsetX, offsetY };
 }
 
+export interface PlayerAura {
+  godMode?: boolean;
+  counterShield?: boolean;
+  speedBoost?: boolean;
+  skin?: PlayerSkinId;
+  customColor?: string | null;
+}
+
 export function renderGame(
   ctx: CanvasRenderingContext2D,
   viewW: number,
@@ -34,7 +43,8 @@ export function renderGame(
   isTouchPortrait: boolean,
   paletteOverride?: Palette,
   ghost?: GhostSample | null,
-  floatingTexts?: FloatingText[]
+  floatingTexts?: FloatingText[],
+  aura?: PlayerAura
 ): void {
   const pal = paletteOverride ?? rt.def.palette;
 
@@ -162,7 +172,7 @@ export function renderGame(
 
   // 9. Draw player character
   if (!rt.player.dead) {
-    drawPlayer(ctx, rt.player, pal.player, phase === 'title', timeSec);
+    drawPlayer(ctx, rt.player, aura?.customColor ?? pal.player, phase === 'title', timeSec, aura);
   }
 
   // 10. Draw pooled death/jump particles
@@ -578,11 +588,46 @@ function drawPlayer(
   p: PlayerState,
   color: string,
   isTitle: boolean,
-  timeSec: number
+  timeSec: number,
+  aura?: PlayerAura
 ): void {
   const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
   const footY = p.gravityDir === 1 ? p.y + p.h : p.y;
   const idleBob = isTitle ? Math.sin(timeSec * 4) * 1.1 : 0;
+
+  if (aura && (aura.godMode || aura.counterShield || aura.speedBoost)) {
+    const pulse = 1 + Math.sin(timeSec * 9) * 0.1;
+    const baseR = Math.max(p.w, p.h) * 0.68 * pulse;
+    ctx.save();
+    if (aura.godMode) {
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.92)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy + idleBob, baseR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (aura.counterShield) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy + idleBob, baseR + (aura.godMode ? 4 : 0), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (aura.speedBoost && Math.abs(p.vx) > 30) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+      ctx.lineWidth = 2;
+      const trailDir = -Math.sign(p.vx);
+      for (let i = 0; i < 3; i++) {
+        const yOff = -8 + i * 8;
+        ctx.beginPath();
+        ctx.moveTo(cx + trailDir * (p.w * 0.55), cy + yOff);
+        ctx.lineTo(cx + trailDir * (p.w * 0.55 + 14), cy + yOff);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.translate(Math.round(cx), Math.round(footY + idleBob));
@@ -595,49 +640,17 @@ function drawPlayer(
     ctx.scale(s, s);
   }
 
-  ctx.fillStyle = color;
-
   const moving = p.grounded && Math.abs(p.vx) > 20;
-  const stride = moving ? Math.sin(p.walkDist * 0.24) : 0;
   const air = !p.grounded;
 
-  // Pixel stick-figure body proportions (chunky, instantly recognizable silhouettes)
-  // Legs (relative to footY = 0, extending upward to -26)
-  if (air) {
-    // Tucked jumping legs
-    ctx.fillRect(-5, -9, 4, 7);
-    ctx.fillRect(2, -7, 4, 6);
-  } else if (moving) {
-    // Striding pixel legs
-    const lOff = Math.round(stride * 3.5);
-    const rOff = -lOff;
-    ctx.fillRect(-4 + lOff, -9, 4, 9);
-    ctx.fillRect(1 + rOff, -9, 4, 9);
-  } else {
-    // Standing grounded legs
-    ctx.fillRect(-4, -9, 3, 9);
-    ctx.fillRect(1, -9, 3, 9);
-  }
-
-  // Torso (chunky pixel rectangle with subtle lean when sprinting)
-  const lean = moving ? 1 : 0;
-  ctx.fillRect(-5 + lean, -19, 10, 11);
-
-  // Small arms for expressive run/jump readability
-  if (air) {
-    ctx.fillRect(-8, -20, 3, 6);
-    ctx.fillRect(5, -20, 3, 6);
-  } else if (moving) {
-    const armSwing = Math.round(stride * 2.5);
-    ctx.fillRect(-7 - armSwing, -18, 2, 7);
-    ctx.fillRect(5 + armSwing, -18, 2, 7);
-  } else {
-    ctx.fillRect(-7, -18, 2, 7);
-    ctx.fillRect(5, -18, 2, 7);
-  }
-
-  // Head
-  ctx.fillRect(-4 + lean, -26, 8, 7);
+  drawRunnerSprite(ctx, {
+    skin: aura?.skin ?? 'classic',
+    color,
+    moving,
+    air,
+    walkDist: p.walkDist,
+    timeSec,
+  });
 
   ctx.restore();
 

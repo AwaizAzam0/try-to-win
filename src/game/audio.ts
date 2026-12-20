@@ -117,19 +117,19 @@ export class SoundFX {
     return { ctx: this.ctx, out: this.outputNode };
   }
 
-  /** Crisp dual-layer retro hop: upward square sweep + warm triangle snap. */
+  /** Crisp dual-layer 8-bit retro hop: stepped square sweep + warm triangle snap. */
   playJump(): void {
     const bus = this.getBus();
     if (!bus) return;
     const { ctx, out } = bus;
     const t = ctx.currentTime;
-    const jitter = 0.94 + Math.random() * 0.12;
+    const jitter = 0.95 + Math.random() * 0.1;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(215 * jitter, t);
-    osc.frequency.exponentialRampToValueAtTime(560 * jitter, t + 0.11);
+    osc.frequency.setValueAtTime(196 * jitter, t);
+    osc.frequency.exponentialRampToValueAtTime(620 * jitter, t + 0.11);
     gain.gain.setValueAtTime(0.085, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
     osc.connect(gain);
@@ -137,18 +137,18 @@ export class SoundFX {
     osc.start(t);
     osc.stop(t + 0.14);
 
-    // Subtle triangle body harmonic for punch without harshness
+    // Classic 8-bit triangle bass punch underneath
     const sub = ctx.createOscillator();
     const subGain = ctx.createGain();
     sub.type = 'triangle';
-    sub.frequency.setValueAtTime(140 * jitter, t);
-    sub.frequency.exponentialRampToValueAtTime(310 * jitter, t + 0.08);
-    subGain.gain.setValueAtTime(0.09, t);
-    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    sub.frequency.setValueAtTime(130 * jitter, t);
+    sub.frequency.exponentialRampToValueAtTime(340 * jitter, t + 0.085);
+    subGain.gain.setValueAtTime(0.095, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
     sub.connect(subGain);
     subGain.connect(out);
     sub.start(t);
-    sub.stop(t + 0.1);
+    sub.stop(t + 0.105);
   }
 
   playLand(): void {
@@ -387,7 +387,7 @@ export class SoundFX {
     });
   }
 
-  /** Triumphant ascending chime when reaching a stage goal door. */
+  /** Triumphant retro 8-bit ascending fanfare when completing a stage or level. */
   playClear(): void {
     const bus = this.getBus();
     if (!bus) return;
@@ -397,8 +397,8 @@ export class SoundFX {
 
     notes.forEach((freq, i) => {
       const isFinal = i === notes.length - 1;
-      const st = t + i * 0.065;
-      const dur = isFinal ? 0.34 : 0.16;
+      const st = t + i * 0.062;
+      const dur = isFinal ? 0.36 : 0.14;
 
       const lead = ctx.createOscillator();
       const harmony = ctx.createOscillator();
@@ -408,7 +408,7 @@ export class SoundFX {
       lead.frequency.setValueAtTime(freq, st);
       harmony.frequency.setValueAtTime(isFinal ? freq / 2 : freq * 1.25, st);
 
-      gain.gain.setValueAtTime(isFinal ? 0.09 : 0.075, st);
+      gain.gain.setValueAtTime(isFinal ? 0.095 : 0.075, st);
       gain.gain.exponentialRampToValueAtTime(0.001, st + dur);
 
       lead.connect(gain);
@@ -426,7 +426,102 @@ export class SoundFX {
     this.playClear();
   }
 
-  playVictory(): void {
+  /** Crisp 8-bit 3-note chirp for runner customizations and toggles. */
+  playPowerup(): void {
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
+    const t = ctx.currentTime;
+    const notes = [440, 587.33, 880];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const st = t + i * 0.04;
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, st);
+      gain.gain.setValueAtTime(0.065, st);
+      gain.gain.exponentialRampToValueAtTime(0.001, st + 0.09);
+      osc.connect(gain);
+      gain.connect(out);
+      osc.start(st);
+      osc.stop(st + 0.1);
+    });
+  }
+
+  /** Synthesized firework launch pop, resonant boom, and high-frequency crackle tail. */
+  playFireworkBurst(pitchScale = 1): void {
+    const bus = this.getBus();
+    if (!bus) return;
+    const { ctx, out } = bus;
+    const t = ctx.currentTime;
+    const p = Math.max(0.7, Math.min(1.5, pitchScale));
+
+    // Low boom thump
+    const boom = ctx.createOscillator();
+    const bGain = ctx.createGain();
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(160 * p, t);
+    boom.frequency.exponentialRampToValueAtTime(42, t + 0.24);
+    bGain.gain.setValueAtTime(0.14, t);
+    bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+    boom.connect(bGain);
+    bGain.connect(out);
+    boom.start(t);
+    boom.stop(t + 0.28);
+
+    // Filtered noise burst for crisp firework crackle
+    const sampleRate = ctx.sampleRate || 44100;
+    const len = Math.max(1, Math.floor(sampleRate * 0.28));
+    if (
+      typeof ctx.createBuffer === 'function' &&
+      typeof ctx.createBufferSource === 'function'
+    ) {
+      const buf = ctx.createBuffer(1, len, sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        const env = Math.pow(1 - i / data.length, 1.8);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.1, t);
+      nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+
+      if (typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(2200 * p, t);
+        filter.Q.value = 1.2;
+        noise.connect(filter);
+        filter.connect(nGain);
+      } else {
+        noise.connect(nGain);
+      }
+      nGain.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.28);
+    }
+
+    // Sparkling high shimmer pings
+    const sparkleFreqs = [987.77 * p, 1318.51 * p, 1567.98 * p];
+    sparkleFreqs.forEach((freq, idx) => {
+      const st = t + 0.04 + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, st);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, st + 0.11);
+      sGain.gain.setValueAtTime(0.055, st);
+      sGain.gain.exponentialRampToValueAtTime(0.001, st + 0.13);
+      osc.connect(sGain);
+      sGain.connect(out);
+      osc.start(st);
+      osc.stop(st + 0.14);
+    });
+  }
+
+  playVictory(supercharged = false): void {
     const bus = this.getBus();
     if (!bus) return;
     const { ctx, out } = bus;
@@ -451,10 +546,29 @@ export class SoundFX {
       gain.connect(out);
       osc.start(t + offset);
       osc.stop(t + offset + note.d + 0.1);
+
+      if (supercharged) {
+        const harm = ctx.createOscillator();
+        const hGain = ctx.createGain();
+        harm.type = 'triangle';
+        harm.frequency.setValueAtTime(note.f * 1.5, t + offset);
+        hGain.gain.setValueAtTime(0.055, t + offset);
+        hGain.gain.exponentialRampToValueAtTime(0.001, t + offset + note.d + 0.14);
+        harm.connect(hGain);
+        hGain.connect(out);
+        harm.start(t + offset);
+        harm.stop(t + offset + note.d + 0.16);
+      }
+
       offset += note.d;
+    }
+
+    if (supercharged) {
+      this.playFireworkBurst(1.1);
     }
   }
 
+  /** Snappy two-step retro 8-bit UI button click blip. */
   playUiClick(): void {
     const bus = this.getBus();
     if (!bus) return;
@@ -463,12 +577,13 @@ export class SoundFX {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(620, t);
-    gain.gain.setValueAtTime(0.045, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    osc.frequency.setValueAtTime(587.33, t);
+    osc.frequency.setValueAtTime(880, t + 0.024);
+    gain.gain.setValueAtTime(0.055, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
     osc.connect(gain);
     gain.connect(out);
     osc.start(t);
-    osc.stop(t + 0.06);
+    osc.stop(t + 0.065);
   }
 }

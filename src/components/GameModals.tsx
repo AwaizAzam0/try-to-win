@@ -3,13 +3,16 @@ import { Check, Copy, Download, Lock, RotateCcw, Settings, Share2, Star, Trophy,
 import { LEVELS } from '../game/levels';
 import {
   buildFacebookShareUrl,
+  buildShareMessage,
   buildXShareUrl,
   formatDurationMs,
-  GAME_URL,
   generateVictoryCardDataUrl,
+  MAX_CHAMPION_NAME_LEN,
+  sanitizeChampionName,
 } from '../game/shareCard';
 import type { HudSnapshot } from '../game/types';
 import { formatTime } from './Hud';
+import { VictoryFireworks } from './VictoryFireworks';
 
 interface PauseModalProps {
   snap: HudSnapshot;
@@ -320,9 +323,17 @@ interface VictoryModalProps {
   snap: HudSnapshot;
   onPlayAgain: () => void;
   onTitle: () => void;
+  onSetChampionName?: (name: string) => void;
+  onFireworkBurst?: (pitchScale: number) => void;
 }
 
-export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) {
+export function VictoryModal({
+  snap,
+  onPlayAgain,
+  onTitle,
+  onSetChampionName,
+  onFireworkBurst,
+}: VictoryModalProps) {
   const pal = snap.palette;
   const isDark = snap.theme === 'black';
   const cardBg = isDark ? '#181C24' : snap.theme === 'green' ? '#EFFAE9' : '#FFF6EE';
@@ -331,8 +342,12 @@ export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) 
   const borderCol = isDark ? '#F2C94C' : pal.tileDark;
   const shadowCol = isDark ? '#000000' : pal.tileDark;
 
+  const [nameInput, setNameInput] = useState<string>(snap.championName);
+  const [nameSaved, setNameSaved] = useState(false);
   const [cardUrl, setCardUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+
+  const displayName = sanitizeChampionName(nameInput);
 
   useEffect(() => {
     const url = generateVictoryCardDataUrl({
@@ -341,17 +356,26 @@ export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) 
       finishes: snap.finishes,
       bestTimeMs: snap.bestTotalTimeMs,
       theme: snap.theme,
+      championName: displayName,
     });
     setCardUrl(url);
-  }, [snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes, snap.bestTotalTimeMs, snap.theme]);
+  }, [snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes, snap.bestTotalTimeMs, snap.theme, displayName]);
 
-  const fbUrl = buildFacebookShareUrl(snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes);
-  const xUrl = buildXShareUrl(snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes);
+  const fbUrl = buildFacebookShareUrl(snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes, displayName);
+  const xUrl = buildXShareUrl(snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes, displayName);
+
+  const handleSaveName = () => {
+    const clean = sanitizeChampionName(nameInput);
+    setNameInput(clean);
+    onSetChampionName?.(clean);
+    setNameSaved(true);
+    setTimeout(() => setNameSaved(false), 1800);
+  };
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(
-        `I beat all 100 levels of "try to win" with ${snap.victoryRunDeaths} deaths in ${formatDurationMs(snap.victoryRunTimeMs)}! ${GAME_URL}`
+        buildShareMessage(snap.victoryRunDeaths, snap.victoryRunTimeMs, snap.finishes, displayName)
       );
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -368,8 +392,9 @@ export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) 
       aria-modal="true"
       aria-label="You won!"
     >
+      <VictoryFireworks supercharged={snap.superpowerActive} onBurst={onFireworkBurst} />
       <div
-        className="flex max-h-full w-full max-w-xl flex-col items-center overflow-y-auto p-5 text-center sm:p-6"
+        className="relative z-10 flex max-h-full w-full max-w-xl flex-col items-center overflow-y-auto p-5 text-center sm:p-6"
         style={{
           backgroundColor: cardBg,
           border: `4px solid ${borderCol}`,
@@ -389,13 +414,56 @@ export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) 
           </div>
           <div className="text-left">
             <h2 className="font-pixel text-xl font-bold uppercase tracking-wide sm:text-2xl" style={{ color: ink }}>
-              Hilltop Champion
+              {displayName ? `${displayName} · Champion` : 'Hilltop Champion'}
             </h2>
             <p className="text-xs font-medium opacity-85" style={{ color: ink }}>
-              All {snap.levelCount} levels conquered. Share your victory!
+              {displayName
+                ? `${displayName} conquered all ${snap.levelCount} levels!`
+                : `All ${snap.levelCount} levels conquered. Enter your name & share!`}
             </p>
           </div>
         </div>
+
+        {/* Champion name entry (updates victory poster & share text live) */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSaveName();
+          }}
+          className="mt-3.5 flex w-full items-center gap-2"
+        >
+          <label htmlFor="champion-name-input" className="sr-only">
+            Champion name
+          </label>
+          <input
+            id="champion-name-input"
+            type="text"
+            maxLength={MAX_CHAMPION_NAME_LEN}
+            value={nameInput}
+            onChange={(e) => {
+              setNameInput(e.target.value);
+              onSetChampionName?.(e.target.value);
+            }}
+            placeholder="Enter champion name..."
+            className="min-w-0 flex-1 px-3 py-2 text-xs font-semibold outline-none sm:text-sm"
+            style={{
+              backgroundColor: subSurface,
+              color: ink,
+              border: `2.5px solid ${borderCol}`,
+            }}
+          />
+          <button
+            type="submit"
+            className="font-pixel shrink-0 cursor-pointer px-3 py-2 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+            style={{
+              backgroundColor: nameSaved ? '#16A34A' : isDark ? '#F2C94C' : pal.tile,
+              color: nameSaved ? '#FFFFFF' : isDark ? '#121418' : '#FFFFFF',
+              border: `2.5px solid ${borderCol}`,
+            }}
+          >
+            {nameSaved ? 'Saved!' : 'Save'}
+          </button>
+        </form>
 
         {/* Hill Climb-style victory share card preview */}
         {cardUrl && (
@@ -520,11 +588,14 @@ export function VictoryModal({ snap, onPlayAgain, onTitle }: VictoryModalProps) 
               {snap.history.slice(0, 5).map((entry, idx) => (
                 <div
                   key={entry.id}
-                  className="flex items-center justify-between text-[11px] font-medium tabular-nums"
+                  className="flex items-center justify-between gap-2 text-[11px] font-medium tabular-nums"
                   style={{ color: ink }}
                 >
-                  <span>Clear #{Math.max(1, snap.finishes - idx)}</span>
-                  <span>
+                  <span className="truncate">
+                    Clear #{Math.max(1, snap.finishes - idx)}
+                    {entry.championName ? ` · ${entry.championName}` : ''}
+                  </span>
+                  <span className="shrink-0">
                     {entry.totalDeaths} deaths · {formatDurationMs(entry.totalTimeMs)}
                   </span>
                 </div>

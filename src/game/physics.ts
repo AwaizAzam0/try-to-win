@@ -15,6 +15,8 @@ import {
   type TileState,
   type TriggerAction,
 } from './types';
+import { applyFalseConsistency, type ChaosState } from './chaos';
+import type { SudoModifiers } from './sudoKeys';
 
 export const MOVE_SPEED = 250;
 export const ACCEL_GROUND = 3100;
@@ -474,7 +476,9 @@ function moveToward(curr: number, target: number, maxDelta: number): number {
 export function stepSimulation(
   rt: LevelRuntime,
   input: InputState,
-  dt: number
+  dt: number,
+  sudo?: SudoModifiers,
+  chaos?: ChaosState | null
 ): { shouldRespawn: boolean; shouldAdvanceLevel: boolean } {
   rt.elapsed += dt;
   rt.shakeTrauma = Math.max(0, rt.shakeTrauma - dt * 2.6);
@@ -534,22 +538,29 @@ export function stepSimulation(
   }
 
   // Control inversion hijack (swaps Left & Right)
-  const isInverted = p.invertedPermanent || p.invertedTimer > 0;
+  const isInverted = p.invertedPermanent || p.invertedTimer > 0 || Boolean(chaos?.controlsInverted);
   const effLeft = isInverted ? input.right : input.left;
   const effRight = isInverted ? input.left : input.right;
 
-  // Horizontal movement with crisp acceleration, ice skid, or forced auto-run
+  // Horizontal movement with Shift sprint boost, crisp acceleration, ice skid, or forced auto-run
+  const sprintMult = input.sprint ? 1.58 : 1;
+  const speedMult = (sudo?.speedMult ?? 1) * sprintMult;
   if (rt.def.autoRun) {
     p.facing = rt.def.autoRun;
-    p.vx = moveToward(p.vx, rt.def.autoRun * MOVE_SPEED * 0.94, ACCEL_GROUND * dt);
+    p.vx = moveToward(p.vx, rt.def.autoRun * MOVE_SPEED * 0.94 * speedMult, ACCEL_GROUND * speedMult * dt);
   } else {
     const moveDir = (effRight ? 1 : 0) - (effLeft ? 1 : 0);
     if (moveDir !== 0) {
       p.facing = moveDir > 0 ? 1 : -1;
-      const accel = p.grounded ? (onIce ? ACCEL_ICE : ACCEL_GROUND) : ACCEL_AIR;
-      p.vx = moveToward(p.vx, moveDir * MOVE_SPEED, accel * dt);
+      const camHijack = Boolean(chaos?.leftMovesCamera && moveDir < 0);
+      if (camHijack) {
+        rt.shakeTrauma = Math.min(1, rt.shakeTrauma + dt * 1.4);
+      }
+      const effMult = camHijack ? speedMult * 0.48 : speedMult;
+      const accel = (p.grounded ? (onIce ? ACCEL_ICE : ACCEL_GROUND) : ACCEL_AIR) * effMult;
+      p.vx = moveToward(p.vx, moveDir * MOVE_SPEED * effMult, accel * dt);
     } else {
-      const decel = p.grounded ? (onIce ? DECEL_ICE : DECEL_GROUND) : DECEL_AIR;
+      const decel = (p.grounded ? (onIce ? DECEL_ICE : DECEL_GROUND) : DECEL_AIR) * Math.max(1, speedMult * 0.85);
       p.vx = moveToward(p.vx, 0, decel * dt);
     }
   }
@@ -567,18 +578,22 @@ export function stepSimulation(
     p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
   }
 
-  // Size mutation scales jump height (shrinking makes high ledges sneaky!)
-  const jumpScale = p.sizeScale < 0.8 ? 0.78 : p.sizeScale > 1.2 ? 1.06 : 1;
+  // Size mutation scales jump height (shrinking makes high ledges sneaky!) + Shift sprint hop boost
+  const jumpScale = (p.sizeScale < 0.8 ? 0.78 : p.sizeScale > 1.2 ? 1.06 : 1) * (input.sprint ? 1.09 : 1);
 
   if (rt.def.flapMode && input.jumpJustPressed) {
-    p.vy = -345 * p.gravityDir;
+    p.vy = -345 * jumpScale * p.gravityDir;
     p.grounded = false;
     p.coyoteTimer = 0;
     p.jumpBufferTimer = 0;
     p.scaleX = 0.84;
     p.scaleY = 1.18;
     rt.pendingEvents.push({ type: 'jump' });
-  } else if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
+  } else if (p.jumpBufferTimer > 0 && (p.coyoteTimer > 0 || sudo?.infiniteJump)) {
+    if (chaos?.jumpFlipsGravity) {
+      p.gravityDir = p.gravityDir === 1 ? -1 : 1;
+      rt.pendingEvents.push({ type: 'gravity' });
+    }
     p.vy = -JUMP_VEL * jumpScale * p.gravityDir;
     p.grounded = false;
     p.coyoteTimer = 0;
@@ -598,14 +613,16 @@ export function stepSimulation(
   }
   p.jumpHeldPrev = input.jump;
 
-  // Gravity (lighter in flapMode for rhythmic tunnel precision)
-  const effGravity = rt.def.flapMode ? GRAVITY * 0.68 : GRAVITY;
+  // Gravity (lighter in flapMode or low-gravity mode)
+  const gravScale = (rt.def.flapMode ? 0.68 : 1) * (sudo?.moonGravity ? 0.5 : 1);
+  const effGravity = GRAVITY * gravScale;
   p.vy += effGravity * p.gravityDir * dt;
   if (p.gravityDir === 1 && p.vy > MAX_FALL_SPEED) p.vy = MAX_FALL_SPEED;
   if (p.gravityDir === -1 && p.vy < -MAX_FALL_SPEED) p.vy = -MAX_FALL_SPEED;
 
   const wasGrounded = p.grounded;
   const prevX = p.x;
+  const prevY = p.y;
 
   // Move X + resolve collisions against solid active tiles
   p.x += p.vx * dt;
@@ -628,9 +645,42 @@ export function stepSimulation(
 
   for (const t of rt.tiles) {
     if (!t.active || t.kind === 'fake') continue;
-    // Ignore tiny vertical overlaps (<= 3px) so feet brushing floor seams never snag horizontally
-    if (p.y + p.h <= t.y + 3 || p.y >= t.y + t.h - 3) continue;
+    // Ignore tiny vertical overlaps (<= 4px) so feet brushing floor seams never snag horizontally
+    if (p.y + p.h <= t.y + 4 || p.y >= t.y + t.h - 4) continue;
     if (rectsOverlap(p, t)) {
+      // Forgiving top-corner snap: if descending/level and feet just brushed past the top lip,
+      // step cleanly onto the platform instead of slamming sideways off the edge into a pit.
+      if (p.gravityDir === 1 && p.vy >= -40 && (prevY + p.h <= t.y + 4 || p.y + p.h <= t.y + 9)) {
+        const landedTop = t.y - p.h;
+        const headClear = !rt.tiles.some(
+          (o) =>
+            o !== t &&
+            o.active &&
+            o.kind !== 'fake' &&
+            rectsOverlap({ x: p.x, y: landedTop, w: p.w, h: p.h }, o)
+        );
+        if (headClear) {
+          p.y = landedTop;
+          p.vy = 0;
+          p.grounded = true;
+          continue;
+        }
+      } else if (p.gravityDir === -1 && p.vy <= 40 && (prevY >= t.y + t.h - 4 || p.y >= t.y + t.h - 9)) {
+        const landedBot = t.y + t.h;
+        const footClear = !rt.tiles.some(
+          (o) =>
+            o !== t &&
+            o.active &&
+            o.kind !== 'fake' &&
+            rectsOverlap({ x: p.x, y: landedBot, w: p.w, h: p.h }, o)
+        );
+        if (footClear) {
+          p.y = landedBot;
+          p.vy = 0;
+          p.grounded = true;
+          continue;
+        }
+      }
       if (p.vx > 0) {
         p.x = t.x - p.w;
         p.vx = 0;
@@ -642,8 +692,9 @@ export function stepSimulation(
   }
 
   // Move Y + resolve collisions against solid active tiles
+  const snappedOnCorner = p.grounded && !wasGrounded;
   p.y += p.vy * dt;
-  p.grounded = false;
+  p.grounded = snappedOnCorner;
 
   for (const t of rt.tiles) {
     if (!t.active) continue;
@@ -677,6 +728,28 @@ export function stepSimulation(
           p.grounded = true;
         }
         p.vy = 0;
+      } else if (p.gravityDir === 1 && prevY + p.h <= t.y + 4) {
+        p.y = t.y - p.h;
+        p.grounded = true;
+      } else if (p.gravityDir === -1 && prevY >= t.y + t.h - 4) {
+        p.y = t.y + t.h;
+        p.grounded = true;
+      }
+    }
+  }
+
+  // Re-verify ground support when resting on a corner seam after zeroing vertical velocity
+  if (!p.grounded) {
+    const footProbe: Rect = {
+      x: p.x + 1,
+      y: p.gravityDir === 1 ? p.y + p.h : p.y - 2,
+      w: Math.max(2, p.w - 2),
+      h: 2,
+    };
+    for (const t of rt.tiles) {
+      if (t.active && t.kind !== 'fake' && rectsOverlap(footProbe, t)) {
+        p.grounded = true;
+        break;
       }
     }
   }
@@ -736,8 +809,14 @@ export function stepSimulation(
         }
       }
       if (c.lethal) {
-        killPlayer(rt, 'spike');
-        return { shouldRespawn: false, shouldAdvanceLevel: false };
+        if (sudo?.counterShield) {
+          rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.25);
+          rt.flashTimer = 0.05;
+          rt.pendingEvents.push({ type: 'counter', x: c.x, y: c.y, color: '#FACC15' });
+        } else if (!sudo?.godMode) {
+          killPlayer(rt, 'spike');
+          return { shouldRespawn: false, shouldAdvanceLevel: false };
+        }
       }
     }
   }
@@ -782,11 +861,22 @@ export function stepSimulation(
   }
 
   // Check out-of-bounds death (or vertical wrap in Infinite Loop Madness levels!)
+  const isProtected = Boolean(sudo?.godMode || sudo?.counterShield);
   if (rt.def.screenWrap) {
     if (p.y > WORLD_H + 10) {
       p.y = -p.h + 4;
     } else if (p.y + p.h < -10) {
       p.y = WORLD_H - 4;
+    }
+  } else if (isProtected) {
+    if (p.y > WORLD_H + 10) {
+      p.y = WORLD_H - p.h;
+      p.vy = -680;
+      p.grounded = false;
+      rt.pendingEvents.push({ type: 'jump' });
+    } else if (p.y + p.h < -75) {
+      p.y = -p.h + 8;
+      p.vy = 480;
     }
   } else if (p.y > WORLD_H + 55 || p.y + p.h < -75) {
     killPlayer(rt, 'pit');
@@ -805,6 +895,21 @@ export function stepSimulation(
     for (const s of rt.saws) {
       if (!s.active) continue;
       if (circleIntersectsRect(s.x, s.y, Math.max(4, s.r - 3.5), hurtBox)) {
+        if (chaos && (chaos.hazardIsBoost || !applyFalseConsistency(chaos))) {
+          p.vy = -560 * p.gravityDir;
+          p.vx = Math.sign(p.vx || p.facing) * MOVE_SPEED * 1.45;
+          p.invulnTimer = 0.3;
+          rt.pendingEvents.push({ type: 'counter', x: s.x, y: s.y, color: '#22D3EE' });
+          continue;
+        }
+        if (sudo?.counterShield) {
+          s.active = false;
+          rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.35);
+          rt.flashTimer = 0.05;
+          rt.pendingEvents.push({ type: 'counter', x: s.x, y: s.y, color: s.color ?? rt.def.palette.saw });
+          continue;
+        }
+        if (sudo?.godMode) continue;
         killPlayer(rt, 'saw');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
       }
@@ -813,22 +918,73 @@ export function stepSimulation(
     for (const sp of rt.spikes) {
       const hit = getSpikeHitbox(sp);
       if (hit && rectsOverlap(hurtBox, hit)) {
+        if (chaos && (chaos.hazardIsBoost || !applyFalseConsistency(chaos))) {
+          p.vy = -520 * p.gravityDir;
+          p.invulnTimer = 0.28;
+          rt.pendingEvents.push({ type: 'counter', x: sp.x + sp.w / 2, y: sp.y + sp.h / 2, color: '#4ADE80' });
+          continue;
+        }
+        if (sudo?.counterShield) {
+          sp.active = false;
+          sp.popping = false;
+          sp.popProgress = 0;
+          rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.25);
+          rt.flashTimer = 0.04;
+          rt.pendingEvents.push({
+            type: 'counter',
+            x: sp.x + sp.w / 2,
+            y: sp.y + sp.h / 2,
+            color: sp.color ?? rt.def.palette.spike,
+          });
+          continue;
+        }
+        if (sudo?.godMode) continue;
         killPlayer(rt, 'spike');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
+      }
+    }
+
+    // Chaos mode: silently turn one solid tile lethal
+    if (chaos && chaos.corruptTileIndex >= 0 && chaos.corruptTileIndex < rt.tiles.length && !sudo?.godMode) {
+      const ct = rt.tiles[chaos.corruptTileIndex];
+      if (ct && ct.active && ct.kind !== 'fake' && rt.elapsed > 1.2) {
+        const footProbe: Rect = { x: p.x + 2, y: p.y + p.h - 2, w: Math.max(4, p.w - 4), h: 5 };
+        if (rectsOverlap(footProbe, ct)) {
+          killPlayer(rt, 'spike');
+          return { shouldRespawn: false, shouldAdvanceLevel: false };
+        }
       }
     }
 
     for (const proj of rt.projectiles) {
       if (!proj.active) continue;
       if (circleIntersectsRect(proj.x, proj.y, Math.max(2, proj.r - 1.5), hurtBox)) {
+        if (sudo?.counterShield) {
+          proj.active = false;
+          rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.2);
+          rt.pendingEvents.push({ type: 'counter', x: proj.x, y: proj.y, color: proj.color });
+          continue;
+        }
+        if (sudo?.godMode) continue;
         killPlayer(rt, 'saw');
         return { shouldRespawn: false, shouldAdvanceLevel: false };
       }
     }
 
     if (rt.clone && rt.elapsed > 0.35 && rectsOverlap(hurtBox, rt.clone)) {
-      killPlayer(rt, 'unknown');
-      return { shouldRespawn: false, shouldAdvanceLevel: false };
+      if (sudo?.counterShield) {
+        rt.pendingEvents.push({
+          type: 'counter',
+          x: rt.clone.x + rt.clone.w / 2,
+          y: rt.clone.y + rt.clone.h / 2,
+          color: '#A855F7',
+        });
+        rt.clone = null;
+        rt.shakeTrauma = Math.min(1, rt.shakeTrauma + 0.35);
+      } else if (!sudo?.godMode) {
+        killPlayer(rt, 'unknown');
+        return { shouldRespawn: false, shouldAdvanceLevel: false };
+      }
     }
   }
 
@@ -843,6 +999,10 @@ export function stepSimulation(
         d.visible = false;
         rt.shakeTrauma = 0.4;
         rt.pendingEvents.push({ type: 'trap' });
+      } else if (chaos?.backwardDoor && p.facing === 1 && !sudo?.godMode && !applyFalseConsistency(chaos)) {
+        // Chaos rule: real exit door kills unless entered backward (facing left)!
+        killPlayer(rt, 'spike');
+        return { shouldRespawn: false, shouldAdvanceLevel: false };
       } else {
         p.cleared = true;
         p.clearTimer = CLEAR_ADVANCE_DELAY;

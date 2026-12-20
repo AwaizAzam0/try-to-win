@@ -114,6 +114,7 @@ function createFakeAudioContextClass() {
       return {
         type: 'lowpass' as BiquadFilterType,
         frequency: wrapParam(makeParam(350)),
+        Q: wrapParam(makeParam(1)),
         connect() {},
       };
     }
@@ -263,6 +264,44 @@ test('SoundFX synthesizes jump, death, star, and goal SFX and respects mute stat
   const lastLeadFreq = ctx.oscillators[6].frequency.setValueAtTime[0].v;
   assert.ok(lastLeadFreq > firstFreq, 'goal fanfare should ascend to final chord');
 
+  // Firework burst: boom + crackle noise + 3 sparkle shimmer pings
+  ctx.oscillators.length = 0;
+  ctx.bufferSources.length = 0;
+  sfx.playFireworkBurst(1.1);
+  assert.equal(ctx.oscillators.length, 4, 'firework burst should play boom + 3 sparkle pings');
+  assert.equal(ctx.bufferSources.length, 1, 'firework burst should play crackle noise buffer');
+
+  // Victory fanfare: supercharged adds harmony layer
+  ctx.oscillators.length = 0;
+  sfx.playVictory(false);
+  const normalCount = ctx.oscillators.length;
+  ctx.oscillators.length = 0;
+  sfx.playVictory(true);
+  assert.ok(ctx.oscillators.length > normalCount, 'supercharged victory should add harmony oscillators');
+
+  // UI click: snappy two-step 8-bit square blip
+  ctx.oscillators.length = 0;
+  sfx.playUiClick();
+  assert.equal(ctx.oscillators.length, 1);
+  assert.equal(ctx.oscillators[0].type, 'square');
+  assert.equal(ctx.oscillators[0].frequency.setValueAtTime.length, 2);
+  assert.ok(
+    ctx.oscillators[0].frequency.setValueAtTime[1].v >
+      ctx.oscillators[0].frequency.setValueAtTime[0].v,
+    'UI click should step upward cleanly'
+  );
+
+  // Powerup / skin customization chirp: 3 rising square notes
+  ctx.oscillators.length = 0;
+  sfx.playPowerup();
+  assert.equal(ctx.oscillators.length, 3);
+  assert.ok(ctx.oscillators.every((osc) => osc.type === 'square'));
+  assert.ok(
+    ctx.oscillators[2].frequency.setValueAtTime[0].v >
+      ctx.oscillators[0].frequency.setValueAtTime[0].v,
+    'Powerup chirp should ascend across 3 notes'
+  );
+
   // Mute suppresses all playback and zeroes master gain
   sfx.setMuted(true);
   assert.equal(sfx.isMuted(), true);
@@ -273,6 +312,8 @@ test('SoundFX synthesizes jump, death, star, and goal SFX and respects mute stat
   sfx.playDeath('saw');
   sfx.playStar(2);
   sfx.playGoal();
+  sfx.playUiClick();
+  sfx.playPowerup();
   assert.equal(ctx.oscillators.length, 0);
   assert.equal(ctx.bufferSources.length, 0);
 

@@ -1,11 +1,18 @@
 import { Settings } from 'lucide-react';
+import { GAME_MODES, type GameMode } from '../game/chaos';
 import type { Palette, ThemeId } from '../game/types';
 
 interface TitleOverlayProps {
   palette: Palette;
   theme: ThemeId;
+  gameMode: GameMode;
   compactLandscape?: boolean;
+  resumeLevel?: number;
+  resumeStage?: number;
+  totalStars?: number;
+  hasSavedProgress?: boolean;
   onStart: () => void;
+  onSetGameMode: (mode: GameMode) => void;
   onOpenLevels: () => void;
   onOpenSettings: () => void;
 }
@@ -13,8 +20,14 @@ interface TitleOverlayProps {
 export function TitleOverlay({
   palette,
   theme,
+  gameMode,
   compactLandscape = false,
+  resumeLevel = 1,
+  resumeStage = 1,
+  totalStars = 0,
+  hasSavedProgress = false,
   onStart,
+  onSetGameMode,
   onOpenLevels,
   onOpenSettings,
 }: TitleOverlayProps) {
@@ -125,12 +138,47 @@ export function TitleOverlay({
             }`}
             style={{ color: ink }}
           >
-            100 Levels · 3 Stages · 300 Stars
+            {hasSavedProgress
+              ? `Saved · Level ${resumeLevel} · Stage ${resumeStage} · ${totalStars}★`
+              : '100 Levels · 3 Stages · 300 Stars'}
           </p>
 
           <div
+            className={`pointer-events-auto flex items-center justify-center gap-1.5 ${
+              compactLandscape ? 'mt-2' : 'mt-3'
+            }`}
+            role="group"
+            aria-label="Game mode"
+          >
+            {GAME_MODES.map((m) => {
+              const active = gameMode === m.id;
+              const activeBg =
+                m.id === 'chaos' ? '#9333EA' : m.id === 'legend' ? '#DC2626' : isDark ? '#F2C94C' : palette.tile;
+              const activeColor = m.id === 'normal' && isDark ? '#121418' : '#FFFFFF';
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  aria-pressed={active}
+                  title={m.tagline}
+                  onClick={() => onSetGameMode(m.id)}
+                  className="font-pixel cursor-pointer px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-transform active:translate-y-0.5 sm:px-3 sm:text-[11px]"
+                  style={{
+                    backgroundColor: active ? activeBg : secondaryBg,
+                    color: active ? activeColor : ink,
+                    border: `2.5px solid ${borderCol}`,
+                    boxShadow: active ? `2px 2px 0px ${shadowCol}` : 'none',
+                  }}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div
             className={`pointer-events-auto flex flex-wrap items-center justify-center gap-3 ${
-              compactLandscape ? 'mt-3' : 'mt-5'
+              compactLandscape ? 'mt-2.5' : 'mt-4'
             }`}
           >
             <button
@@ -148,7 +196,7 @@ export function TitleOverlay({
                 outlineColor: borderCol,
               }}
             >
-              Play
+              {hasSavedProgress ? 'Continue' : 'Play'}
             </button>
 
             <button
@@ -181,7 +229,7 @@ export function TitleOverlay({
           backgroundColor: cardBg,
         }}
       >
-        <span className="hidden sm:inline">Arrows / WASD Move · Space Jump · R Restart · Esc Pause</span>
+        <span className="hidden sm:inline">Arrows / WASD Move · Shift+Arrows Sprint · Space Jump · R Restart · Esc Pause</span>
         <span className="sm:hidden">Touch Arrows Move · Jump · Tap to Retry</span>
       </p>
     </div>

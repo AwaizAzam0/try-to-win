@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVELS } from './levels';
 import { createLevelRuntime, stepSimulation } from './physics';
-import { buildFacebookShareUrl, buildXShareUrl, GAME_URL } from './shareCard';
+import { buildFacebookShareUrl, buildShareMessage, buildXShareUrl, GAME_URL, sanitizeChampionName } from './shareCard';
 import { buildLevelStage, STAGES_PER_LEVEL } from './stages';
-import { countTotalStars, decodeCookieSave, encodeCookieSave, packStarsString, unpackStarsString } from './storage';
+import { sanitizePlayerColor, sanitizePlayerSkin } from './skins';
+import { countTotalStars, decodeCookieSave, encodeCookieSave, mergeSaves, packStarsString, unpackStarsString } from './storage';
 import { applyTheme, BLACK_PALETTE, GREEN_PALETTE } from './themes';
 import type { InputState, SaveData } from './types';
 
@@ -83,10 +84,15 @@ test('cookie save packs and restores 100 levels of 3-star progress under 4KB', (
 
   const sample: SaveData = {
     highestUnlocked: 5,
+    currentLevel: 4,
+    currentStage: 2,
     completedLevels: [0, 98, 99],
     bestDeaths: { 0: 0 },
     levelStars: stars,
     bestTotalTimeMs: 91000,
+    runTimeMs: 42500,
+    runDeaths: 7,
+    updatedAt: 1700000005000,
     totalDeaths: 47,
     finishes: 2,
     history: [],
@@ -94,18 +100,62 @@ test('cookie save packs and restores 100 levels of 3-star progress under 4KB', (
     showTouchControls: false,
     theme: 'black',
     ghostEnabled: true,
+    playerSkin: 'ninja',
+    playerColor: '#2563EB',
+    championName: 'Awaiz',
+    gameMode: 'legend',
   };
   const encoded = encodeCookieSave(sample);
   assert.ok(encoded.length < 1024, `Expected compact cookie save < 1KB, got ${encoded.length}`);
   const decoded = decodeCookieSave(encoded)!;
   assert.equal(decoded.highestUnlocked, 5);
+  assert.equal(decoded.currentLevel, 4);
+  assert.equal(decoded.currentStage, 2);
+  assert.equal(decoded.runTimeMs, 42500);
+  assert.equal(decoded.runDeaths, 7);
+  assert.equal(decoded.updatedAt, 1700000005000);
   assert.equal(decoded.totalDeaths, 47);
   assert.equal(decoded.finishes, 2);
   assert.equal(decoded.bestTotalTimeMs, 91000);
   assert.equal(decoded.muted, true);
   assert.equal(decoded.showTouchControls, false);
   assert.equal(decoded.theme, 'black');
+  assert.equal(decoded.playerSkin, 'ninja');
+  assert.equal(decoded.playerColor, '#2563EB');
+  assert.equal(decoded.championName, 'Awaiz');
+  assert.equal(decoded.gameMode, 'legend');
   assert.deepEqual(decoded.levelStars, stars);
+
+  // Skin, color, and champion name sanitizers safely normalize valid and invalid values
+  assert.equal(sanitizePlayerSkin('knight'), 'knight');
+  assert.equal(sanitizePlayerSkin('invalid-skin'), 'classic');
+  assert.equal(sanitizePlayerColor('#0891b2'), '#0891B2');
+  assert.equal(sanitizePlayerColor('javascript:alert(1)'), null);
+  assert.equal(sanitizePlayerColor(null), null);
+  assert.equal(sanitizeChampionName('  Awaiz   Azam\n '), 'Awaiz Azam');
+  assert.equal(sanitizeChampionName('A'.repeat(40)).length, 24);
+  assert.equal(sanitizeChampionName(null), '');
+  assert.ok(buildShareMessage(12, 60000, 1, 'Awaiz').startsWith('Awaiz conquered all 100 brutal levels'));
+  assert.ok(buildShareMessage(12, 60000, 1, '').startsWith('I conquered all 100 brutal levels'));
+
+  // Merge restores newer cookie resume state even if localStorage was wiped/older
+  const staleLocal: SaveData = {
+    ...sample,
+    highestUnlocked: 1,
+    currentLevel: 0,
+    currentStage: 0,
+    runTimeMs: 0,
+    runDeaths: 0,
+    updatedAt: 1700000001000,
+    levelStars: { 0: 3 },
+  };
+  const merged = mergeSaves(staleLocal, decoded);
+  assert.equal(merged.highestUnlocked, 5);
+  assert.equal(merged.currentLevel, 4);
+  assert.equal(merged.currentStage, 2);
+  assert.equal(merged.runTimeMs, 42500);
+  assert.equal(merged.runDeaths, 7);
+  assert.equal(merged.levelStars[99], 3);
 });
 
 test('jump physics respect gravity and variable jump cut', () => {
@@ -698,4 +748,22 @@ test('Stage 2 and Stage 3 of Levels 1, 2, 3, and 8 are completable with real inp
   assert.equal(l8s2.player.cleared, true, 'L8 S2 should be completable');
 });
 
-
+test('Shift sprint input accelerates horizontal movement speed', () => {
+  const rtNormal = createLevelRuntime(LEVELS[0]);
+  const rtSprint = createLevelRuntime(LEVELS[0]);
+  for (let i = 0; i < 12; i++) {
+    stepSimulation(rtNormal, IDLE, DT);
+    stepSimulation(rtSprint, IDLE, DT);
+  }
+  const startX = rtNormal.player.x;
+  for (let i = 0; i < 20; i++) {
+    stepSimulation(rtNormal, { left: false, right: true, jump: false, jumpJustPressed: false, sprint: false }, DT);
+    stepSimulation(rtSprint, { left: false, right: true, jump: false, jumpJustPressed: false, sprint: true }, DT);
+  }
+  const normalDist = rtNormal.player.x - startX;
+  const sprintDist = rtSprint.player.x - startX;
+  assert.ok(
+    sprintDist > normalDist * 1.4,
+    `Expected Shift sprint displacement (${sprintDist.toFixed(1)}) > 1.4× normal (${normalDist.toFixed(1)})`
+  );
+});

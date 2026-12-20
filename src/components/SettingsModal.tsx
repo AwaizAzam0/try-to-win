@@ -1,18 +1,80 @@
-import { useState } from 'react';
-import { BookOpen, Check, Download, ExternalLink, Ghost, Heart, Smartphone, Trash2, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Check, Download, ExternalLink, Ghost, Heart, RotateCcw, Smartphone, Trash2, Volume2, VolumeX, WifiOff, X } from 'lucide-react';
+import { GAME_MODES, type GameMode } from '../game/chaos';
 import { AUTHOR_URL, formatDurationMs, GAME_URL, OVERVIEW_URL } from '../game/shareCard';
+import { drawRunnerSprite, PLAYER_COLOR_PRESETS, PLAYER_SKINS, type PlayerSkinId } from '../game/skins';
 import { THEME_OPTIONS } from '../game/themes';
 import type { HudSnapshot, ThemeId } from '../game/types';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+
+function RunnerPreview({
+  skin,
+  color,
+  bgColor,
+  borderColor,
+}: {
+  skin: PlayerSkinId;
+  color: string;
+  bgColor: string;
+  borderColor: string;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    let raf = 0;
+    const start = performance.now();
+    const draw = (ts: number) => {
+      const t = (ts - start) / 1000;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.save();
+      ctx.translate(Math.round(canvas.width / 2), Math.round(canvas.height - 10 + Math.sin(t * 5) * 1.5));
+      ctx.scale(2, 2);
+      drawRunnerSprite(ctx, {
+        skin,
+        color,
+        moving: true,
+        air: false,
+        walkDist: t * 90,
+        timeSec: t,
+      });
+      ctx.restore();
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [skin, color]);
+
+  return (
+    <canvas
+      ref={ref}
+      width={72}
+      height={84}
+      aria-label={`Preview of ${skin} runner`}
+      className="pixel-canvas shrink-0"
+      style={{
+        backgroundColor: bgColor,
+        border: `2.5px solid ${borderColor}`,
+      }}
+    />
+  );
+}
 
 interface SettingsModalProps {
   snap: HudSnapshot;
   onClose: () => void;
   onSetTheme: (theme: ThemeId) => void;
+  onSetGameMode: (mode: GameMode) => void;
   onToggleMute: () => void;
   onSetTouchMode: (mode: boolean | null) => void;
   onToggleGhost: () => void;
   onClearGhosts: () => void;
+  onResetAllLevels: () => void;
+  onSetPlayerSkin: (skin: PlayerSkinId) => void;
+  onSetPlayerColor: (color: string | null) => void;
   onOpenOverview: () => void;
   onOpenGiveNow: () => void;
 }
@@ -21,10 +83,14 @@ export function SettingsModal({
   snap,
   onClose,
   onSetTheme,
+  onSetGameMode,
   onToggleMute,
   onSetTouchMode,
   onToggleGhost,
   onClearGhosts,
+  onResetAllLevels,
+  onSetPlayerSkin,
+  onSetPlayerColor,
   onOpenOverview,
   onOpenGiveNow,
 }: SettingsModalProps) {
@@ -37,6 +103,7 @@ export function SettingsModal({
 
   const { isInstallable, isInstalled, isIOS, isOnline, install } = usePWAInstall();
   const [showInstallTip, setShowInstallTip] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const touchOptions: { label: string; value: boolean | null }[] = [
     { label: 'Auto', value: null },
@@ -196,6 +263,139 @@ export function SettingsModal({
             </div>
           </section>
 
+          {/* Game Mode */}
+          <section>
+            <h3 className="font-pixel text-xs font-bold uppercase tracking-wider" style={{ color: ink }}>
+              Game Mode
+            </h3>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {GAME_MODES.map((mode) => {
+                const active = snap.gameMode === mode.id;
+                const activeBg =
+                  mode.id === 'chaos' ? '#9333EA' : mode.id === 'legend' ? '#DC2626' : isDark ? '#F2C94C' : pal.tile;
+                const activeColor = mode.id === 'normal' && isDark ? '#121418' : '#FFFFFF';
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSetGameMode(mode.id)}
+                    className="flex cursor-pointer flex-col items-center justify-center gap-0.5 px-2 py-2.5 text-center transition-transform hover:-translate-y-0.5 active:translate-y-0"
+                    style={{
+                      backgroundColor: active ? activeBg : subSurface,
+                      color: active ? activeColor : ink,
+                      border: `${active ? 3 : 2}px solid ${borderCol}`,
+                      boxShadow: active ? `3px 3px 0px ${isDark ? '#000000' : pal.tileDark}` : 'none',
+                    }}
+                  >
+                    <span className="font-pixel text-[11px] font-bold uppercase">{mode.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[11px] opacity-80" style={{ color: ink }}>
+              {GAME_MODES.find((m) => m.id === snap.gameMode)?.tagline}
+            </p>
+          </section>
+
+          {/* Character Customizer */}
+          <section
+            className="p-3"
+            style={{
+              backgroundColor: subSurface,
+              border: `2.5px solid ${borderCol}`,
+            }}
+          >
+            <div className="flex items-start gap-3">
+              <RunnerPreview
+                skin={snap.playerSkin}
+                color={snap.playerColor ?? pal.player}
+                bgColor={pal.bg}
+                borderColor={borderCol}
+              />
+              <div className="min-w-0 flex-1">
+                <h3 className="font-pixel text-xs font-bold uppercase tracking-wider" style={{ color: ink }}>
+                  Runner Skin
+                </h3>
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
+                  {PLAYER_SKINS.map((s) => {
+                    const active = snap.playerSkin === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onSetPlayerSkin(s.id)}
+                        className="font-pixel cursor-pointer py-1.5 text-[10px] font-bold uppercase transition-transform active:translate-y-0.5"
+                        style={{
+                          backgroundColor: active ? (isDark ? '#F2C94C' : pal.tile) : cardBg,
+                          color: active ? (isDark ? '#121418' : '#FFFFFF') : ink,
+                          border: `2px solid ${borderCol}`,
+                        }}
+                      >
+                        {s.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-pixel text-[10px] font-bold uppercase tracking-wider opacity-85" style={{ color: ink }}>
+                  Runner Color
+                </span>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[10px] font-semibold" style={{ color: ink }}>
+                  Custom
+                  <input
+                    type="color"
+                    aria-label="Custom runner color"
+                    value={snap.playerColor ?? pal.player}
+                    onChange={(e) => onSetPlayerColor(e.target.value)}
+                    className="h-5 w-7 cursor-pointer border p-0"
+                    style={{ borderColor: borderCol, backgroundColor: 'transparent' }}
+                  />
+                </label>
+              </div>
+              <div className="mt-1.5 grid grid-cols-8 gap-1.5">
+                {PLAYER_COLOR_PRESETS.map((preset) => {
+                  const active =
+                    preset.hex === null
+                      ? snap.playerColor === null
+                      : snap.playerColor?.toUpperCase() === preset.hex;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-label={`Color ${preset.label}`}
+                      aria-pressed={active}
+                      onClick={() => onSetPlayerColor(preset.hex)}
+                      className="flex h-7 w-full cursor-pointer items-center justify-center transition-transform hover:-translate-y-0.5 active:translate-y-0"
+                      style={{
+                        backgroundColor: preset.hex === null ? pal.player : preset.swatch,
+                        border: `${active ? 3 : 2}px solid ${active ? (isDark ? '#F2C94C' : pal.tile) : borderCol}`,
+                      }}
+                    >
+                      {active && (
+                        <Check
+                          className="h-3.5 w-3.5"
+                          strokeWidth={3}
+                          style={{
+                            color:
+                              preset.hex === '#F8FAFC' || (preset.hex === null && isDark)
+                                ? '#111827'
+                                : '#FFFFFF',
+                          }}
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
           {/* Audio & Controls */}
           <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -352,11 +552,14 @@ export function SettingsModal({
                 {snap.history.slice(0, 5).map((entry, idx) => (
                   <div
                     key={entry.id}
-                    className="flex items-center justify-between text-[11px] font-medium tabular-nums"
+                    className="flex items-center justify-between gap-2 text-[11px] font-medium tabular-nums"
                     style={{ color: ink }}
                   >
-                    <span>Run #{snap.finishes - idx}</span>
-                    <span>
+                    <span className="truncate">
+                      Run #{Math.max(1, snap.finishes - idx)}
+                      {entry.championName ? ` · ${entry.championName}` : ''}
+                    </span>
+                    <span className="shrink-0">
                       {entry.totalDeaths} deaths · {formatDurationMs(entry.totalTimeMs)}
                     </span>
                   </div>
@@ -367,6 +570,58 @@ export function SettingsModal({
                 Finish Level 100 (all 3 stages) to record your first run.
               </p>
             )}
+
+            <div className="mt-3 border-t pt-3" style={{ borderColor: isDark ? '#374151' : '#E5E7EB' }}>
+              {confirmReset ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-center text-[11px] font-semibold" style={{ color: isDark ? '#FCA5A5' : '#B91C1C' }}>
+                    Reset all levels, stars, deaths, and history back to Level 1?
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmReset(false)}
+                      className="font-pixel cursor-pointer py-2 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+                      style={{
+                        backgroundColor: cardBg,
+                        color: ink,
+                        border: `2.5px solid ${borderCol}`,
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmReset(false);
+                        onResetAllLevels();
+                      }}
+                      className="font-pixel cursor-pointer py-2 text-[11px] font-bold uppercase text-white transition-transform active:translate-y-0.5"
+                      style={{
+                        backgroundColor: '#DC2626',
+                        border: `2.5px solid ${borderCol}`,
+                      }}
+                    >
+                      Confirm Reset
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="font-pixel flex w-full cursor-pointer items-center justify-center gap-1.5 py-2 text-[11px] font-bold uppercase transition-transform active:translate-y-0.5"
+                  style={{
+                    backgroundColor: isDark ? '#3B1818' : '#FEE2E2',
+                    color: isDark ? '#FCA5A5' : '#991B1B',
+                    border: `2.5px solid ${borderCol}`,
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  Reset All Levels
+                </button>
+              )}
+            </div>
           </section>
 
           {/* About */}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { WifiOff } from 'lucide-react';
+import { AdminUnlockModal } from './components/AdminUnlockModal';
 import { LevelsModal, PauseModal, VictoryModal } from './components/GameModals';
 import { GiveNowModal } from './components/GiveNowModal';
 import { Hud } from './components/Hud';
@@ -7,6 +8,7 @@ import { OverviewPage } from './components/OverviewPage';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TouchControls } from './components/TouchControls';
+import { buildGameUrlFromAdmin, isAdminLocation } from './game/adminAuth';
 import { GameEngine } from './game/engine';
 import { LEVELS } from './game/levels';
 import { STAGES_PER_LEVEL } from './game/stages';
@@ -58,7 +60,7 @@ function readViewportState(): ViewportState {
   const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   const minDim = Math.min(w, h);
-  const isTouchDevice = coarse || hasTouch || w < 900;
+  const isTouchDevice = coarse || hasTouch;
   const isMobile = (coarse || hasTouch) && minDim < 900;
   return { w, h, isTouchDevice, isMobile };
 }
@@ -111,6 +113,17 @@ const INITIAL_SNAPSHOT: HudSnapshot = {
   victoryRunDeaths: 0,
   victoryRunTimeMs: 0,
   specialMessage: null,
+  superpowerActive: false,
+  playerSkin: 'classic',
+  playerColor: null,
+  championName: '',
+  adminUnlocked: false,
+  gameMode: 'normal',
+  sprintActive: false,
+  chaosHealthPct: 0,
+  chaosLevelLabel: null,
+  chaosFakeWinOpen: false,
+  chaosFakeGameOver: false,
 };
 
 export default function App() {
@@ -118,8 +131,8 @@ export default function App() {
   const engineRef = useRef<GameEngine | null>(null);
   const [snap, setSnap] = useState<HudSnapshot>(INITIAL_SNAPSHOT);
   const [viewport, setViewport] = useState<ViewportState>(readViewportState);
-  const [pageView, setPageView] = useState<'game' | 'overview'>(() =>
-    isOverviewLocation() ? 'overview' : 'game'
+  const [pageView, setPageView] = useState<'game' | 'overview' | 'admin'>(() =>
+    isAdminLocation() ? 'admin' : isOverviewLocation() ? 'overview' : 'game'
   );
   const [giveNowOpen, setGiveNowOpen] = useState(false);
   const { isOnline } = usePWAInstall();
@@ -137,7 +150,7 @@ export default function App() {
       setViewport(readViewportState());
     };
     const onPopState = () => {
-      setPageView(isOverviewLocation() ? 'overview' : 'game');
+      setPageView(isAdminLocation() ? 'admin' : isOverviewLocation() ? 'overview' : 'game');
     };
     const isEditableTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -174,7 +187,7 @@ export default function App() {
   }, [autoRotated, stageW, stageH]);
 
   useEffect(() => {
-    engineRef.current?.setExternalModalOpen(pageView === 'overview' || giveNowOpen);
+    engineRef.current?.setExternalModalOpen(pageView === 'overview' || pageView === 'admin' || giveNowOpen);
   }, [pageView, giveNowOpen]);
 
   const navigateToOverview = () => {
@@ -188,7 +201,9 @@ export default function App() {
   };
 
   const navigateToGame = () => {
-    if (isOverviewLocation()) {
+    if (isAdminLocation()) {
+      window.history.pushState({ view: 'game' }, '', buildGameUrlFromAdmin());
+    } else if (isOverviewLocation()) {
       window.history.pushState({ view: 'game' }, '', buildGameUrl());
     }
     setPageView('game');
@@ -202,10 +217,10 @@ export default function App() {
     const autostart = params.get('autostart') === '1';
     const levelParam = params.get('level');
     const stageParam = params.get('stage');
-    const parsedLevel = levelParam ? Math.max(0, Math.min(LEVELS.length - 1, parseInt(levelParam, 10) - 1)) : 0;
-    const parsedStage = stageParam ? Math.max(0, Math.min(STAGES_PER_LEVEL - 1, parseInt(stageParam, 10) - 1)) : 0;
-    const initialLevel = Number.isNaN(parsedLevel) ? 0 : parsedLevel;
-    const initialStage = Number.isNaN(parsedStage) ? 0 : parsedStage;
+    const parsedLevel = levelParam ? Math.max(0, Math.min(LEVELS.length - 1, parseInt(levelParam, 10) - 1)) : undefined;
+    const parsedStage = stageParam ? Math.max(0, Math.min(STAGES_PER_LEVEL - 1, parseInt(stageParam, 10) - 1)) : undefined;
+    const initialLevel = parsedLevel !== undefined && !Number.isNaN(parsedLevel) ? parsedLevel : undefined;
+    const initialStage = parsedStage !== undefined && !Number.isNaN(parsedStage) ? parsedStage : undefined;
 
     const engine = new GameEngine(
       canvas,
@@ -285,11 +300,17 @@ export default function App() {
           <TitleOverlay
             palette={snap.palette}
             theme={snap.theme}
+            gameMode={snap.gameMode}
             compactLandscape={isCompactLandscape}
+            resumeLevel={snap.levelIndex + 1}
+            resumeStage={snap.stageIndex + 1}
+            totalStars={snap.totalStars}
+            hasSavedProgress={snap.levelIndex > 0 || snap.stageIndex > 0 || snap.totalStars > 0}
             onStart={() => {
               tryLockMobileLandscape(viewport.isMobile);
-              engineRef.current?.start(snap.levelIndex);
+              engineRef.current?.start(snap.levelIndex, true, snap.stageIndex);
             }}
+            onSetGameMode={(mode) => engineRef.current?.setGameMode(mode)}
             onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
             onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
           />
@@ -306,6 +327,7 @@ export default function App() {
             onOpenLevels={() => engineRef.current?.setLevelsOpen(true)}
             onOpenSettings={() => engineRef.current?.setSettingsOpen(true)}
             onToggleTouch={() => engineRef.current?.toggleTouchControls()}
+            onFakeWinTrap={() => engineRef.current?.triggerFakeWinTrap()}
           />
         )}
 
@@ -343,10 +365,14 @@ export default function App() {
           snap={snap}
           onClose={() => engineRef.current?.setSettingsOpen(false)}
           onSetTheme={(theme) => engineRef.current?.setTheme(theme)}
+          onSetGameMode={(mode) => engineRef.current?.setGameMode(mode)}
           onToggleMute={() => engineRef.current?.toggleMute()}
           onSetTouchMode={(mode) => engineRef.current?.setTouchMode(mode)}
           onToggleGhost={() => engineRef.current?.toggleGhost()}
           onClearGhosts={() => engineRef.current?.clearGhosts()}
+          onResetAllLevels={() => engineRef.current?.resetAllLevels()}
+          onSetPlayerSkin={(skin) => engineRef.current?.setPlayerSkin(skin)}
+          onSetPlayerColor={(color) => engineRef.current?.setPlayerColor(color)}
           onOpenOverview={navigateToOverview}
           onOpenGiveNow={() => {
             engineRef.current?.setSettingsOpen(false);
@@ -360,6 +386,8 @@ export default function App() {
           snap={snap}
           onPlayAgain={() => engineRef.current?.playAgain()}
           onTitle={() => engineRef.current?.goToTitle()}
+          onSetChampionName={(name) => engineRef.current?.setChampionName(name)}
+          onFireworkBurst={(pitch) => engineRef.current?.playFireworkPop(pitch)}
         />
       )}
 
@@ -370,6 +398,27 @@ export default function App() {
           suspendEscape={giveNowOpen}
           onPlayGame={navigateToGame}
           onOpenGiveNow={() => setGiveNowOpen(true)}
+        />
+      )}
+
+      {pageView === 'admin' && (
+        <AdminUnlockModal
+          snap={snap}
+          onUnlockSuccess={() => engineRef.current?.enableAdminMode()}
+          onLaunchStage={(levelIdx, stageIdx) => {
+            navigateToGame();
+            engineRef.current?.launchAdminStage(levelIdx, stageIdx);
+          }}
+          onBrowseAllLevels={() => {
+            navigateToGame();
+            engineRef.current?.setLevelsOpen(true);
+          }}
+          onSaveUnlockToDevice={() => engineRef.current?.saveAdminUnlockToDevice()}
+          onExitAdmin={() => {
+            engineRef.current?.disableAdminMode();
+            navigateToGame();
+          }}
+          onBackToGame={navigateToGame}
         />
       )}
 

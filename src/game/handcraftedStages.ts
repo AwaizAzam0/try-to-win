@@ -314,7 +314,7 @@ export function buildHandcraftedStageVariant(
             zone: { x: 290, y: 150, w: 72, h: 75 },
             actions: [
               { type: 'popSpike', id: 'sp-mid-span', delay: 0.06 },
-              { type: 'dropTile', id: 'mid-span', delay: 0.42 },
+              { type: 'dropTile', id: 'mid-span', delay: 0.95 },
             ],
           },
           {
@@ -338,22 +338,22 @@ export function buildHandcraftedStageVariant(
       tiles: [
         { id: 'w-left', x: 0, y: 0, w: 24, h: 450 },
         { id: 'w-right', x: 776, y: 0, w: 24, h: 450 },
-        { id: 't-base', x: 536, y: 402, w: 150, h: 48 },
-        { id: 't-1', x: 472, y: 344, w: 110, h: 22 },
-        { id: 't-2', x: 590, y: 286, w: 116, h: 22 },
-        { id: 't-3', x: 468, y: 228, w: 114, h: 22 },
-        { id: 't-4', x: 590, y: 170, w: 116, h: 22 },
-        { id: 'top-br', x: 248, y: 122, w: 280, h: 22 },
-        { id: 'top-end', x: 64, y: 122, w: 126, h: 24 },
+        { id: 't-base', x: 520, y: 402, w: 164, h: 48 },
+        { id: 't-1', x: 474, y: 344, w: 112, h: 22 },
+        { id: 't-2', x: 586, y: 286, w: 116, h: 22 },
+        { id: 't-3', x: 474, y: 228, w: 112, h: 22 },
+        { id: 't-4', x: 586, y: 170, w: 116, h: 22 },
+        { id: 'top-br', x: 202, y: 122, w: 372, h: 22 },
+        { id: 'top-end', x: 60, y: 122, w: 142, h: 24 },
       ],
       saws: [
-        { id: 's-chute', x: 584, y: 74, r: 17, spinSpeed: 11 },
+        { id: 's-chute', x: 586, y: 30, r: 15, spinSpeed: 11 },
         {
           id: 's-br-patrol',
-          x: 368,
+          x: 382,
           y: 88,
-          r: 17,
-          patrol: { dx: 82, dy: 0, speed: 3.3 },
+          r: 15,
+          patrol: { dx: 52, dy: 0, speed: 2.5 },
           spinSpeed: -10,
         },
         { id: 's-chaser', x: 688, y: 102, r: 20, hidden: true, spinSpeed: -12 },
@@ -366,26 +366,26 @@ export function buildHandcraftedStageVariant(
       triggers: [
         {
           id: 'tr-mha3-drop',
-          zone: { x: 590, y: 240, w: 110, h: 46 },
+          zone: { x: 586, y: 240, w: 116, h: 46 },
           actions: [
-            { type: 'moveSaw', id: 's-chute', toX: 584, toY: 394, speed: 390, delay: 0.1 },
-            { type: 'dropTile', id: 't-1', delay: 0.2 },
+            { type: 'moveSaw', id: 's-chute', toX: 586, toY: 394, speed: 420, delay: 0.1 },
+            { type: 'dropTile', id: 't-1', delay: 0.25 },
           ],
         },
         {
           id: 'tr-mha3-t3',
-          zone: { x: 468, y: 180, w: 110, h: 48 },
+          zone: { x: 474, y: 180, w: 112, h: 48 },
           actions: [
             { type: 'popSpike', id: 'sp-t3', delay: 0.08 },
-            { type: 'dropTile', id: 't-2', delay: 0.24 },
+            { type: 'dropTile', id: 't-2', delay: 0.35 },
           ],
         },
         {
           id: 'tr-mha3-run',
-          zone: { x: 420, y: 70, w: 90, h: 55 },
+          zone: { x: 390, y: 70, w: 96, h: 55 },
           actions: [
             { type: 'showSaw', id: 's-chaser' },
-            { type: 'chaseSaw', id: 's-chaser', speed: 168, delay: 0.12 },
+            { type: 'chaseSaw', id: 's-chaser', speed: 155, delay: 0.25 },
             { type: 'popSpike', id: 'sp-br', delay: 0.08 },
             { type: 'quip', text: 'Run left!' },
           ],

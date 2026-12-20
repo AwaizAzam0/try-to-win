@@ -1,3 +1,6 @@
+import type { GameMode } from './chaos';
+import type { PlayerSkinId } from './skins';
+
 export const WORLD_W = 800;
 export const WORLD_H = 450;
 
@@ -317,6 +320,7 @@ export interface RunHistoryEntry {
   totalDeaths: number;
   totalTimeMs: number;
   levelsCleared: number;
+  championName?: string;
 }
 
 export type ThemeId = 'classic' | 'green' | 'black';
@@ -354,6 +358,7 @@ export interface InputState {
   right: boolean;
   jump: boolean;
   jumpJustPressed: boolean;
+  sprint?: boolean;
 }
 
 export interface Particle {
@@ -409,14 +414,20 @@ export type SimEvent =
   | { type: 'doorMove' }
   | { type: 'button' }
   | { type: 'clear' }
-  | { type: 'gravity' };
+  | { type: 'gravity' }
+  | { type: 'counter'; x: number; y: number; color: string };
 
 export interface SaveData {
   highestUnlocked: number; // 0-based level index
+  currentLevel: number; // 0-based last played level index
+  currentStage: number; // 0..2 last played stage index
   completedLevels: number[];
   bestDeaths: Record<number, number>;
   levelStars: Record<number, number>; // 0..3 stars earned per level
   bestTotalTimeMs: number | null;
+  runTimeMs: number;
+  runDeaths: number;
+  updatedAt: number;
   totalDeaths: number;
   finishes: number;
   history: RunHistoryEntry[];
@@ -424,6 +435,10 @@ export interface SaveData {
   showTouchControls: boolean | null; // null = auto
   theme: ThemeId;
   ghostEnabled: boolean;
+  playerSkin: PlayerSkinId;
+  playerColor: string | null; // null = theme default
+  championName: string;
+  gameMode: GameMode;
 }
 
 export interface HudSnapshot {
@@ -464,4 +479,15 @@ export interface HudSnapshot {
   victoryRunDeaths: number;
   victoryRunTimeMs: number;
   specialMessage: { title: string; body: string } | null;
+  superpowerActive: boolean;
+  playerSkin: PlayerSkinId;
+  playerColor: string | null;
+  championName: string;
+  adminUnlocked: boolean;
+  gameMode: GameMode;
+  sprintActive: boolean;
+  chaosHealthPct: number;
+  chaosLevelLabel: string | null;
+  chaosFakeWinOpen: boolean;
+  chaosFakeGameOver: boolean;
 }

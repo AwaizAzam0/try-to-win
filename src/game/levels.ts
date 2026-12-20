@@ -165,12 +165,12 @@ export const LEVELS: LevelDef[] = [
           { type: 'quip', text: 'Mini heart attack!' },
         ],
       },
-      // Stepping onto the top right ledge starts dropping it behind you!
+      // Reaching the top right ledge stays solid so players don't fall right beside the exit
       {
         id: 'tr-mha-top',
         zone: { x: 406, y: 76, w: 50, h: 36 },
         actions: [
-          { type: 'dropTile', id: 't-5r', delay: 0.55 },
+          { type: 'quip', text: 'So close!' },
         ],
       },
     ],
